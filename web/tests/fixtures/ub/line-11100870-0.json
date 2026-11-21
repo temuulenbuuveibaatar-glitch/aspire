@@ -1,0 +1,62 @@
+{
+ "end_time_at_start_point": "22:26",
+ "station_list": [
+  {
+   "station_name": "ШАР ХАДНЫ ЭЦЭС",
+   "station_id": "000000437",
+   "longitude": 107.00549,
+   "station_seq": 1,
+   "exist_bus": "N",
+   "latitude": 47.9345
+  },
+  {
+   "station_name": "Хангамж 1-р зогсоол",
+   "station_id": "100000150",
+   "longitude": 107.01392,
+   "station_seq": 2,
+   "exist_bus": "N",
+   "latitude": 47.92984
+  },
+  {
+   "station_name": "Хангамж 2-р зогсоол",
+   "station_id": "100000151",
+   "longitude": 107.02143,
+   "station_seq": 3,
+   "exist_bus": "N",
+   "latitude": 47.92946
+  },
+  {
+   "station_name": "Хангамж 3-р зогсоол",
+   "station_id": "100000380",
+   "longitude": 107.02381,
+   "station_seq": 4,
+   "exist_bus": "Y",
+   "latitude": 47.92576
+  },
+  {
+   "station_name": "Хангамж 4-р зогсоол",
+   "station_id": "100000153",
+   "longitude": 107.02335,
+   "station_seq": 5,
+   "exist_bus": "N",
+   "latitude": 47.91943
+  },
+  {
+   "station_name": "Хангамж 5-р зогсоол",
+   "station_id": "100000154",
+   "longitude": 107.02467,
+   "station_seq": 6,
+   "exist_bus": "N",
+   "latitude": 47.91502
+  }
+ ],
+ "result_code": "001",
+ "line_name": "Д:1 (Shar khad final station-Chuluun ovoo)",
+ "line_id": "11100870",
+ "weekday_interval": 30,
+ "start_time_at_end_point": "07:50",
+ "holiday_interval": 30,
+ "start_time_at_start_point": "07:20",
+ "line_type": "",
+ "end_time_at_end_point": "22:56"
+}

@@ -56,7 +56,7 @@ import { desktopOpenAction, inDesktopApp } from "@/lib/desktop-bridge";
 import { applyActions, takeDue, useDevice } from "@/lib/device-store";
 import { isImperial, speaks, useDisplayPrefs, useMedia } from "@/lib/display-prefs";
 import type { CityData } from "@/lib/erdenet-city";
-import { isErdenet } from "@/lib/geo";
+import { isErdenet, isUlaanbaatar } from "@/lib/geo";
 import { greeting, notableFrom, notableSentence } from "@/lib/greeting";
 import { detectTextLanguage, HTML_LANG, isLang, type Lang, speechLang } from "@/lib/lang";
 import { PHOTO_IN_HISTORY } from "@/lib/photo";
@@ -183,7 +183,13 @@ export function transitFrom(a: Ambient, receivedAt: number, now: number | null) 
     // the nearest stop of another source above a departure that may leave elsewhere).
     stopName: fromStop ? a.stops[0].name : (a.nextBus?.stop ?? null),
     // Distances only from the device's own position: a typed city's coords are its centre, not the person.
-    stops: bare.map((s) => ({ name: s.name, distanceM: a.locatedBy === "device" ? s.distanceM : NaN })),
+    stops: bare.map((s) => ({
+      name: s.name,
+      distanceM: a.locatedBy === "device" ? s.distanceM : NaN,
+      // Ulaanbaatar (U Money): the lines serving the stop and those with a bus at or near it now.
+      ...(s.serves?.length ? { serves: s.serves } : {}),
+      ...(s.busesNear?.length ? { near: s.busesNear.map((b) => ({ line: b.line, atStop: b.atStop })) } : {}),
+    })),
     // The walk only from the device's own position (a typed city is its centre, not the person) to
     // the stop the departures are from; without it the card shows no "Leave in".
     walkMin: fromStop && a.locatedBy === "device" ? a.stops[0].distanceM / WALK_M_PER_MIN : null,
@@ -825,7 +831,8 @@ export default function Assistant() {
     [shown, localHour, lang, deviceTags],
   );
   const imperial = isImperial(prefs.units);
-  const mapStops = erdenet ? [] : (ambient?.stops ?? []).flatMap((s) => (s.lat != null && s.lng != null ? [{ name: s.name, lat: s.lat, lng: s.lng }] : []));
+  // Erdenet and Ulaanbaatar draw their own stops from /api/transit.
+  const mapStops = erdenet || ambient?.stopsSource === "u-money" ? [] : (ambient?.stops ?? []).flatMap((s) => (s.lat != null && s.lng != null ? [{ name: s.name, lat: s.lat, lng: s.lng }] : []));
   const orbWeather = {
     family: skyFamily(sky.kind),
     windKph: Math.max(0, sky.windKph ?? 0),
@@ -906,6 +913,7 @@ export default function Assistant() {
       stops={mapStops}
       taxis={ambient?.taxis ?? []}
       erdenet={erdenet}
+      ub={!erdenet && !!coords && ambient?.locatedBy !== "network" && isUlaanbaatar(coords.lat, coords.lng)}
       // A typed city's coordinates are its centre, not the person: the map then shows the whole town
       // and draws no "you are here" mark.
       locatedBy={ambient?.locatedBy}

@@ -17,17 +17,17 @@ import type { Lang } from "@/lib/lang";
 import type { Arrival, Path, Route, Station, Vehicle } from "@/lib/erdenet-transit";
 import { Brackets, Live } from "@/components/v6/hud";
 import { useStill } from "@/lib/display-prefs";
-import { ERDENET_CENTER, ERDENET_CREDIT, haversineKm, type LatLng } from "@/lib/geo";
+import { ERDENET_CENTER, ERDENET_CREDIT, haversineKm, type LatLng, UB_CREDIT } from "@/lib/geo";
 import { cn } from "@/lib/utils";
 import { age, BusSheet, isStale } from "./BusSheet";
 
-type Key = "buses" | "title" | "zoomIn" | "zoomOut" | "locate" | "close" | "closeSheet" | "unavailable" | "open" | "you" | "stop" | "taxi" | "bus" | "stale" | "call" | "approx" | "min" | "noBus" | "live" | "down" | "nearest" | "wheel" | "touch" | "loading";
+type Key = "buses" | "title" | "zoomIn" | "zoomOut" | "locate" | "close" | "closeSheet" | "unavailable" | "open" | "you" | "stop" | "taxi" | "bus" | "stale" | "call" | "approx" | "min" | "noBus" | "live" | "down" | "nearest" | "wheel" | "touch" | "loading" | "data" | "atStop";
 const T: Record<Lang, Record<Key, string>> = {
-  en: { buses: "buses", title: "Live map", zoomIn: "Zoom in", zoomOut: "Zoom out", locate: "My location", close: "Close map", closeSheet: "Close", unavailable: "The live map is not available on this device right now.", open: "Open in OpenStreetMap", you: "You are here", stop: "Stop", taxi: "Taxi", bus: "Bus", stale: "position over a minute old", call: "Call", approx: "approx.", min: "min", noBus: "No bus is heading here right now.", live: "buses live", down: "live bus feed not answering", nearest: "Nearest stops", wheel: "Use {k} + scroll to zoom the map", touch: "Use two fingers to move the map", loading: "Loading map" },
-  mn: { buses: "автобус", title: "Шууд газрын зураг", zoomIn: "Томруулах", zoomOut: "Жижигрүүлэх", locate: "Миний байршил", close: "Газрын зургийг хаах", closeSheet: "Хаах", unavailable: "Энэ төхөөрөмж дээр шууд газрын зураг одоогоор ажиллахгүй байна.", open: "OpenStreetMap-д нээх", you: "Та энд байна", stop: "Буудал", taxi: "Такси", bus: "Автобус", stale: "байршил нэг минутаас хуучин", call: "Залгах", approx: "ойролцоогоор", min: "мин", noBus: "Одоогоор энэ буудал руу явж буй автобус алга.", live: "автобус шууд", down: "автобусны шууд мэдээлэл ирэхгүй байна", nearest: "Ойрын буудлууд", wheel: "Газрын зургийг томруулахдаа {k} + гүйлгэлт ашиглана уу", touch: "Газрын зургийг хоёр хуруугаар хөдөлгөнө үү", loading: "Газрын зураг ачаалж байна" },
-  zh: { buses: "辆公交车", title: "实时地图", zoomIn: "放大", zoomOut: "缩小", locate: "我的位置", close: "关闭地图", closeSheet: "关闭", unavailable: "此设备暂时无法显示实时地图。", open: "在 OpenStreetMap 中打开", you: "您在这里", stop: "车站", taxi: "出租车", bus: "公交车", stale: "位置已超过一分钟", call: "拨打", approx: "约", min: "分钟", noBus: "目前没有公交车开往此站。", live: "辆公交车实时", down: "公交实时数据没有响应", nearest: "附近车站", wheel: "按住 {k} 并滚动以缩放地图", touch: "请用两根手指移动地图", loading: "正在加载地图" },
-  ru: { buses: "автобусов", title: "Живая карта", zoomIn: "Приблизить", zoomOut: "Отдалить", locate: "Моё местоположение", close: "Закрыть карту", closeSheet: "Закрыть", unavailable: "Живая карта сейчас недоступна на этом устройстве.", open: "Открыть в OpenStreetMap", you: "Вы здесь", stop: "Остановка", taxi: "Такси", bus: "Автобус", stale: "позиции больше минуты", call: "Позвонить", approx: "примерно", min: "мин", noBus: "Сейчас к этой остановке не едет ни один автобус.", live: "автобусов онлайн", down: "онлайн-данные автобусов не отвечают", nearest: "Ближайшие остановки", wheel: "Чтобы изменить масштаб, используйте {k} + прокрутку", touch: "Перемещайте карту двумя пальцами", loading: "Загрузка карты" },
-  de: { buses: "Busse", title: "Live-Karte", zoomIn: "Vergrößern", zoomOut: "Verkleinern", locate: "Mein Standort", close: "Karte schließen", closeSheet: "Schließen", unavailable: "Die Live-Karte ist auf diesem Gerät gerade nicht verfügbar.", open: "In OpenStreetMap öffnen", you: "Sie sind hier", stop: "Haltestelle", taxi: "Taxi", bus: "Bus", stale: "Position älter als eine Minute", call: "Anrufen", approx: "ca.", min: "Min.", noBus: "Gerade fährt kein Bus zu dieser Haltestelle.", live: "Busse live", down: "Live-Busdaten antworten nicht", nearest: "Nächste Haltestellen", wheel: "Zum Zoomen {k} + Scrollen verwenden", touch: "Die Karte mit zwei Fingern bewegen", loading: "Karte wird geladen" },
+  en: { buses: "buses", title: "Live map", zoomIn: "Zoom in", zoomOut: "Zoom out", locate: "My location", close: "Close map", closeSheet: "Close", unavailable: "The live map is not available on this device right now.", open: "Open in OpenStreetMap", you: "You are here", stop: "Stop", taxi: "Taxi", bus: "Bus", stale: "position over a minute old", call: "Call", approx: "approx.", min: "min", noBus: "No bus is heading here right now.", live: "buses live", down: "live bus feed not answering", nearest: "Nearest stops", wheel: "Use {k} + scroll to zoom the map", touch: "Use two fingers to move the map", loading: "Loading map", data: "Data", atStop: "Shown at the stop it is at or near, not an exact position." },
+  mn: { buses: "автобус", title: "Шууд газрын зураг", zoomIn: "Томруулах", zoomOut: "Жижигрүүлэх", locate: "Миний байршил", close: "Газрын зургийг хаах", closeSheet: "Хаах", unavailable: "Энэ төхөөрөмж дээр шууд газрын зураг одоогоор ажиллахгүй байна.", open: "OpenStreetMap-д нээх", you: "Та энд байна", stop: "Буудал", taxi: "Такси", bus: "Автобус", stale: "байршил нэг минутаас хуучин", call: "Залгах", approx: "ойролцоогоор", min: "мин", noBus: "Одоогоор энэ буудал руу явж буй автобус алга.", live: "автобус шууд", down: "автобусны шууд мэдээлэл ирэхгүй байна", nearest: "Ойрын буудлууд", wheel: "Газрын зургийг томруулахдаа {k} + гүйлгэлт ашиглана уу", touch: "Газрын зургийг хоёр хуруугаар хөдөлгөнө үү", loading: "Газрын зураг ачаалж байна", data: "Мэдээлэл", atStop: "Яг байршил биш: автобусыг байгаа эсвэл ойрхон буудал дээр нь харуулав." },
+  zh: { buses: "辆公交车", title: "实时地图", zoomIn: "放大", zoomOut: "缩小", locate: "我的位置", close: "关闭地图", closeSheet: "关闭", unavailable: "此设备暂时无法显示实时地图。", open: "在 OpenStreetMap 中打开", you: "您在这里", stop: "车站", taxi: "出租车", bus: "公交车", stale: "位置已超过一分钟", call: "拨打", approx: "约", min: "分钟", noBus: "目前没有公交车开往此站。", live: "辆公交车实时", down: "公交实时数据没有响应", nearest: "附近车站", wheel: "按住 {k} 并滚动以缩放地图", touch: "请用两根手指移动地图", loading: "正在加载地图", data: "数据", atStop: "显示在其所在或附近的车站，并非精确位置。" },
+  ru: { buses: "автобусов", title: "Живая карта", zoomIn: "Приблизить", zoomOut: "Отдалить", locate: "Моё местоположение", close: "Закрыть карту", closeSheet: "Закрыть", unavailable: "Живая карта сейчас недоступна на этом устройстве.", open: "Открыть в OpenStreetMap", you: "Вы здесь", stop: "Остановка", taxi: "Такси", bus: "Автобус", stale: "позиции больше минуты", call: "Позвонить", approx: "примерно", min: "мин", noBus: "Сейчас к этой остановке не едет ни один автобус.", live: "автобусов онлайн", down: "онлайн-данные автобусов не отвечают", nearest: "Ближайшие остановки", wheel: "Чтобы изменить масштаб, используйте {k} + прокрутку", touch: "Перемещайте карту двумя пальцами", loading: "Загрузка карты", data: "Данные", atStop: "Показан на остановке, у которой он находится, а не точное положение." },
+  de: { buses: "Busse", title: "Live-Karte", zoomIn: "Vergrößern", zoomOut: "Verkleinern", locate: "Mein Standort", close: "Karte schließen", closeSheet: "Schließen", unavailable: "Die Live-Karte ist auf diesem Gerät gerade nicht verfügbar.", open: "In OpenStreetMap öffnen", you: "Sie sind hier", stop: "Haltestelle", taxi: "Taxi", bus: "Bus", stale: "Position älter als eine Minute", call: "Anrufen", approx: "ca.", min: "Min.", noBus: "Gerade fährt kein Bus zu dieser Haltestelle.", live: "Busse live", down: "Live-Busdaten antworten nicht", nearest: "Nächste Haltestellen", wheel: "Zum Zoomen {k} + Scrollen verwenden", touch: "Die Karte mit zwei Fingern bewegen", loading: "Karte wird geladen", data: "Daten", atStop: "An der Haltestelle gezeigt, an oder nahe der er ist, keine genaue Position." },
 };
 
 // Literal colours: the map's canvas and its markers cannot read CSS variables. They are the app's tokens.
@@ -158,6 +158,8 @@ interface LiveMapProps {
   stops?: { name: string; lat: number; lng: number }[];
   taxis?: { name: string; lat: number; lng: number; phone: string | null }[];
   erdenet?: boolean;
+  /** Ulaanbaatar: U Money's open tracker (/api/transit?city=ub). Buses are shown AT stops, never as a GPS fix. */
+  ub?: boolean;
   /**
    * Where `center` came from. A typed city (or the network's guess) is the place's centre, not the
    * person: the map then opens wide enough to show the town and draws no "you are here" mark until
@@ -218,7 +220,7 @@ function localize(map: MlMap, lang: Lang) {
   }
 }
 
-export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false, locatedBy, className, onClose, fullscreen = false }: LiveMapProps) {
+export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false, ub = false, locatedBy, className, onClose, fullscreen = false }: LiveMapProps) {
   const t = T[lang] ?? T.en;
   const box = useRef<HTMLDivElement>(null);
   const mapEl = useRef<HTMLDivElement>(null);
@@ -405,6 +407,38 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
 
   // Erdenet buses: poll every 10 s, only while the map is on screen and the tab is visible. The network
   // (stations, paths, routes) comes once; later polls ask for vehicles only (?live=1).
+  // Ulaanbaatar: the stops, lines and buses near the map's centre, every 30 s (the server refreshes each
+  // line at most once a minute). Whole picture each time: which lines are near can change.
+  const ubAt = ub && center ? `${center.lat.toFixed(3)},${center.lng.toFixed(3)}` : null;
+  useEffect(() => {
+    if (!ubAt) return;
+    const [lat, lng] = ubAt.split(",");
+    let off = false, timer = 0;
+    let ctl: AbortController | null = null;
+    const tick = async () => {
+      clearTimeout(timer);
+      if (off) return;
+      if (document.visibilityState === "visible") {
+        ctl = new AbortController();
+        try {
+          const r = await fetch(`/api/transit?city=ub&lat=${lat}&lng=${lng}`, { signal: ctl.signal, cache: "no-store" });
+          if (r.ok) {
+            const f = parseTransit(await r.json());
+            // Source quiet: keep what is drawn (never an empty map that reads as "no buses").
+            setFeed((prev) => (f.stations.length || !prev ? f : prev));
+            setFeedDown(!f.stations.length);
+          }
+        } catch {
+          if (!ctl.signal.aborted) setFeedDown(true);
+        }
+        if (!off) setPolled(Date.now());
+      }
+      if (!off) timer = window.setTimeout(tick, 30_000);
+    };
+    tick();
+    return () => { off = true; clearTimeout(timer); ctl?.abort(); };
+  }, [ubAt]);
+
   useEffect(() => {
     if (!erdenet) return;
     let off = false, busy = false, inView = true, timer = 0, haveStatic = false;
@@ -463,7 +497,7 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
   }, [gm, feed?.stations, precise, gps, still, center?.lat, center?.lng]);
 
   // Next buses at the open stop: the server estimates along the route path; refreshed with each poll.
-  const stopId = sel?.kind === "stop" ? sel.id : undefined;
+  const stopId = sel?.kind === "stop" && !ub ? sel.id : undefined;
   useEffect(() => {
     if (!stopId) return;
     const ctl = new AbortController();
@@ -623,7 +657,7 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
             {nearest.map((s) => (
               <li key={s.id ?? `${s.name}${s.lat}`}>
                 <button type="button" onClick={() => open({ kind: "stop", id: s.id, name: s.name, routes: routeNames(s.routeIds) })} className="flex min-h-12 w-full items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-accent">
-                  <span lang={erdenet && s.id ? "mn" : undefined}>{s.name}</span>
+                  <span lang={(erdenet || ub) && s.id ? "mn" : undefined}>{s.name}</span>
                   {/* A distance only from the person's own position: a typed city's centre is not where they are. */}
                   {me && <span className="font-mono tabular-nums text-ink-muted">{Math.round(haversineKm(me, s) * 1000)} m</span>}
                 </button>
@@ -652,6 +686,14 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
         </div>
       )}
 
+      {ub && !erdenet && feed && (
+        // U Money's credit. Each bus is drawn AT the stop it is at or near: said once, here.
+        <p className={cn(glass, onClose ? "top-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)]" : top, "hud-readout pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] z-10 flex max-w-[calc(100%-5.5rem)] flex-wrap items-center gap-x-2 px-2 py-1")}>
+          <span>{t.data}: {UB_CREDIT}</span>
+          <span aria-hidden>· {live} {t.buses}</span>
+          <span className="sr-only">{live} {t.live}. {t.atStop}</span>
+        </p>
+      )}
       {erdenet && (feed || feedDown) && (
         // The operator and the count. The green dot says the figure is a live one; the whole phrase is
         // still there for screen readers.
@@ -693,6 +735,7 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
             </div>
             <button ref={sheetClose} type="button" onClick={closeSheet} aria-label={t.closeSheet} className={btn}><X aria-hidden className="size-5" /></button>
           </div>
+          {bus && ub && <p className="mt-1 text-ink-muted">{t.atStop}</p>}
           {bus && <BusSheet bus={bus} route={feed?.routes.find((r) => r.id === bus.routeId) ?? null} lang={lang} feedDown={feedDown} showPlate={false} />}
           {sel.kind === "taxi" && sel.phone && (
             <a href={`tel:${sel.phone}`} data-primary className="hud-btn mt-3 min-h-12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">

@@ -52,6 +52,8 @@ export interface V6Text {
   noDepartures: string;
   stopsOnly: string;
   noTimetable: string;
+  /** Ulaanbaatar: "{line} bus at or near {stop}" (presence at a stop, never a position). */
+  busNear: string;
   myLocation: string;
   vehicles: string;
   busiest: string;
@@ -114,7 +116,7 @@ export const V6: Record<Lang, V6Text> = {
     loading: "Loading", empty: "No data yet", offline: "Offline. Showing data from {age}.", offlineNoAge: "Offline. Showing the last data received.", denied: "Location is off. Search for a city to see it here.",
     error: "Could not load this.", retry: "Retry",
     leaveIn: "Leave in {n} min", leaveNow: "Leave now", walk: "{n} min walk", min: "min", due: "Due", viewRoutes: "View all routes",
-    liveBuses: "{n} {n|one:bus|other:buses} live on the map", noTransit: "No transit data for {city}.", noDepartures: "No upcoming departures right now.", stopsOnly: "Stops only in {city}, no departure times.", noTimetable: "No timetable data", myLocation: "Back to my location",
+    liveBuses: "{n} {n|one:bus|other:buses} live on the map", noTransit: "No transit data for {city}.", noDepartures: "No upcoming departures right now.", stopsOnly: "Stops only in {city}, no departure times.", noTimetable: "No timetable data", busNear: "{line}: bus at or near {stop}", myLocation: "Back to my location",
     vehicles: "{n} {n|one:vehicle|other:vehicles} counted", busiest: "Busiest roads", cameras: "Live cameras", openCameras: "Open live cameras",
     noTraffic: "No live traffic data for {city} yet.", delay: "+{n} min vs free flow",
     load: { low: "Light", medium: "Moderate", high: "Heavy" },
@@ -142,7 +144,7 @@ export const V6: Record<Lang, V6Text> = {
     loading: "Ачаалж байна", empty: "Мэдээлэл алга байна", offline: "Сүлжээгүй байна. Мэдээлэл: {age}.", offlineNoAge: "Сүлжээгүй байна. Хамгийн сүүлд ирсэн мэдээллийг харуулж байна.", denied: "Байршил унтраалттай байна. Хотоо хайж олно уу.",
     error: "Ачаалж чадсангүй.", retry: "Дахин оролдох",
     leaveIn: "{n} минутын дараа гарна уу", leaveNow: "Одоо гарна уу", walk: "{n} мин алхана", min: "мин", due: "Ирж байна", viewRoutes: "Бүх чиглэл харах",
-    liveBuses: "Зураг дээр {n} автобус шууд харагдаж байна", noTransit: "{city}: нийтийн тээврийн мэдээлэл алга.", noDepartures: "Ойрын хугацаанд хөдлөх тээвэр одоогоор алга.", stopsOnly: "{city}: зөвхөн буудлууд, цагийн хуваарь алга.", noTimetable: "Цагийн хуваарь алга", myLocation: "Миний байршил руу буцах",
+    liveBuses: "Зураг дээр {n} автобус шууд харагдаж байна", noTransit: "{city}: нийтийн тээврийн мэдээлэл алга.", noDepartures: "Ойрын хугацаанд хөдлөх тээвэр одоогоор алга.", stopsOnly: "{city}: зөвхөн буудлууд, цагийн хуваарь алга.", noTimetable: "Цагийн хуваарь алга", busNear: "{line}: автобус {stop} буудал дээр эсвэл ойрхон", myLocation: "Миний байршил руу буцах",
     vehicles: "{n} тээврийн хэрэгсэл тоолсон", busiest: "Хамгийн ачаалалтай замууд", cameras: "Шууд камер", openCameras: "Шууд камер нээх",
     noTraffic: "{city}: замын хөдөлгөөний шууд мэдээлэл одоогоор алга.", delay: "Чөлөөтэй үеэс +{n} мин",
     load: { low: "Сул", medium: "Дунд", high: "Их ачаалалтай" },
@@ -170,7 +172,7 @@ export const V6: Record<Lang, V6Text> = {
     loading: "加载中", empty: "暂无数据", offline: "已离线，显示 {age} 的数据。", offlineNoAge: "已离线，显示最后收到的数据。", denied: "定位已关闭。搜索城市即可在此查看。",
     error: "加载失败。", retry: "重试",
     leaveIn: "{n} 分钟后出发", leaveNow: "现在出发", walk: "步行 {n} 分钟", min: "分钟", due: "即将到站", viewRoutes: "查看全部线路",
-    liveBuses: "地图上有 {n} 辆实时公交", noTransit: "{city} 暂无公交数据。", noDepartures: "目前没有即将发出的班次。", stopsOnly: "{city} 仅有站点，没有发车时间。", noTimetable: "无时刻表数据", myLocation: "回到我的位置",
+    liveBuses: "地图上有 {n} 辆实时公交", noTransit: "{city} 暂无公交数据。", noDepartures: "目前没有即将发出的班次。", stopsOnly: "{city} 仅有站点，没有发车时间。", noTimetable: "无时刻表数据", busNear: "{line}：公交车在 {stop} 站或附近", myLocation: "回到我的位置",
     vehicles: "已统计 {n} 辆车", busiest: "最拥堵的道路", cameras: "实时摄像头", openCameras: "打开实时摄像头",
     noTraffic: "{city} 暂无实时路况数据。", delay: "比畅通时多 {n} 分钟",
     load: { low: "畅通", medium: "缓行", high: "拥堵" },
@@ -198,7 +200,7 @@ export const V6: Record<Lang, V6Text> = {
     loading: "Загрузка", empty: "Данных пока нет", offline: "Нет сети. Данные получены {age}.", offlineNoAge: "Нет сети. Показаны последние полученные данные.", denied: "Геолокация выключена. Найдите город, чтобы увидеть его здесь.",
     error: "Не удалось загрузить.", retry: "Повторить",
     leaveIn: "Выходите через {n} мин", leaveNow: "Выходите сейчас", walk: "{n} мин пешком", min: "мин", due: "Подходит", viewRoutes: "Все маршруты",
-    liveBuses: "{n} {n|one:автобус|few:автобуса|many:автобусов|other:автобуса} онлайн на карте", noTransit: "Нет данных о транспорте: {city}.", noDepartures: "Ближайших отправлений сейчас нет.", stopsOnly: "{city}: только остановки, без времени отправления.", noTimetable: "Нет данных о расписании", myLocation: "Назад к моему местоположению",
+    liveBuses: "{n} {n|one:автобус|few:автобуса|many:автобусов|other:автобуса} онлайн на карте", noTransit: "Нет данных о транспорте: {city}.", noDepartures: "Ближайших отправлений сейчас нет.", stopsOnly: "{city}: только остановки, без времени отправления.", noTimetable: "Нет данных о расписании", busNear: "{line}: автобус на остановке {stop} или рядом", myLocation: "Назад к моему местоположению",
     vehicles: "Насчитано машин: {n}", busiest: "Самые загруженные дороги", cameras: "Камеры онлайн", openCameras: "Открыть камеры онлайн",
     noTraffic: "Онлайн-данных о пробках для {city} пока нет.", delay: "+{n} мин к свободной дороге",
     load: { low: "Свободно", medium: "Умеренно", high: "Пробка" },
@@ -226,7 +228,7 @@ export const V6: Record<Lang, V6Text> = {
     loading: "Lädt", empty: "Noch keine Daten", offline: "Offline. Stand: {age}.", offlineNoAge: "Offline. Die zuletzt empfangenen Daten werden gezeigt.", denied: "Standort ist aus. Suche eine Stadt, um sie hier zu sehen.",
     error: "Konnte nicht geladen werden.", retry: "Erneut versuchen",
     leaveIn: "In {n} Min. losgehen", leaveNow: "Jetzt losgehen", walk: "{n} Min. zu Fuß", min: "Min.", due: "Kommt", viewRoutes: "Alle Linien",
-    liveBuses: "{n} {n|one:Bus|other:Busse} live auf der Karte", noTransit: "Keine Nahverkehrsdaten für {city}.", noDepartures: "Gerade keine anstehenden Abfahrten.", stopsOnly: "{city}: nur Haltestellen, keine Abfahrtszeiten.", noTimetable: "Keine Fahrplandaten", myLocation: "Zurück zu meinem Standort",
+    liveBuses: "{n} {n|one:Bus|other:Busse} live auf der Karte", noTransit: "Keine Nahverkehrsdaten für {city}.", noDepartures: "Gerade keine anstehenden Abfahrten.", stopsOnly: "{city}: nur Haltestellen, keine Abfahrtszeiten.", noTimetable: "Keine Fahrplandaten", busNear: "{line}: Bus an oder nahe {stop}", myLocation: "Zurück zu meinem Standort",
     vehicles: "{n} {n|one:Fahrzeug|other:Fahrzeuge} gezählt", busiest: "Vollste Straßen", cameras: "Live-Kameras", openCameras: "Live-Kameras öffnen",
     noTraffic: "Noch keine Live-Verkehrsdaten für {city}.", delay: "+{n} Min. gegenüber freier Fahrt",
     load: { low: "Frei", medium: "Mäßig", high: "Stau" },

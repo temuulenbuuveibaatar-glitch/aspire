@@ -83,6 +83,9 @@ export interface AmbientStop {
   distanceM: number;
   /** Next arrivals when known (Erdenet: estimated from live positions; Transitous: `live` from realTime). */
   lines?: { route: string; minutes: number; live?: boolean }[];
+  /** Ulaanbaatar (U Money): the lines serving the stop, and those with a bus at it or up to 3 stops before it now (no minutes). */
+  serves?: string[];
+  busesNear?: { line: string; atStop: string; stopsAway: number }[];
   /** Exact stop position, for the map marker. */
   lat?: number;
   lng?: number;
@@ -128,8 +131,8 @@ export interface Ambient {
   air: AmbientAir | null;
   traffic: AmbientTraffic | null;
   stops: AmbientStop[];
-  /** Where `stops` came from (absent when there are none). */
-  stopsSource?: "erdenet-live" | "google" | "transitous";
+  /** Where `stops` came from (absent when there are none). "u-money": Ulaanbaatar's open bus tracker (credit U Money). */
+  stopsSource?: "erdenet-live" | "google" | "transitous" | "u-money";
   photo?: AmbientPhoto | null;
   /** Exact street address of a device position ("Кувейтийн гудамж 6-1, Баян-Өндөр"); null otherwise. */
   address?: string | null;

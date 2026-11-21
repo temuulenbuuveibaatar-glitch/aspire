@@ -13,6 +13,7 @@
 import type { Ambient, AmbientAir, AmbientHour, AmbientSource, AmbientNextBus, AmbientPhoto, AmbientSky, AmbientStop, AmbientTaxi, AmbientTraffic, AmbientWeather, SkyKind, TrafficLevel } from "@/lib/ambient-types";
 import { aqiCategory } from "@/lib/ambient-types";
 import { arrivals, isErdenet, nearestStations } from "@/lib/erdenet-transit";
+import { isUlaanbaatar, nearby as ubNearby } from "@/lib/ub-transit";
 import type { Lang } from "@/lib/lang";
 import { UA } from "@/lib/site";
 import { streetAddress } from "@/lib/address";
@@ -770,6 +771,23 @@ async function erdenetPart(p: LatLng, now: Date): Promise<{ stops: AmbientStop[]
   return { stops, nextBus: soon ? { line: soon.route, departsInMin: soon.minutes, source: "erdenet-live", kind: "estimate", at: now.toISOString(), stop: soon.stop } : null };
 }
 
+/**
+ * Ulaanbaatar: the nearest stops of U Money's open tracker, the lines serving each and the buses at or
+ * near each now (presence only, no minutes: Google still gives the departures). null when it has none.
+ */
+async function ubPart(p: LatLng): Promise<AmbientStop[] | null> {
+  const { stops } = await ubNearby(p.lat, p.lng, 6);
+  if (!stops.length) return null;
+  return stops.map((s) => ({
+    name: s.name,
+    distanceM: s.distanceM,
+    lat: s.lat,
+    lng: s.lng,
+    serves: s.lines.slice(0, 12),
+    ...(s.buses.length ? { busesNear: s.buses.slice(0, 4).map((b) => ({ line: b.line, atStop: b.atStop, stopsAway: b.stopsAway })) } : {}),
+  }));
+}
+
 // ---- snapshot + cache ----------------------------------------------------------------------------
 /** The language-neutral part of a snapshot, cached per coarse cell. */
 interface World {
@@ -831,12 +849,15 @@ async function localFor(loc: Located & { coords: LatLng }, lang: Lang, now: Date
   // A typed city counts: its coords are the geocoded city centre, so stops and departures are the
   // centre's ("Berlin" shows Berlin's), while the UI never offers a walk from it.
   const precise = loc.locatedBy !== "network";
-  const [centreR, taxisR, erdR] = await Promise.allSettled([
+  const [centreR, taxisR, erdR, ubR] = await Promise.allSettled([
     google ? centreFor(c, loc.city, lang) : null,
     google ? taxisPart(c, p, lang) : [],
     // In Erdenet the city's own feed gives the real stops and buses.
     precise && isErdenet(p.lat, p.lng) ? erdenetPart(p, now) : null,
+    // In Ulaanbaatar U Money's tracker gives the real stops, their lines and where buses are now.
+    precise && isUlaanbaatar(p.lat, p.lng) ? ubPart(p) : null,
   ]);
+  const ub = value(ubR, null);
   const centre = value(centreR, null);
   const city = centre?.city ?? loc.city;
   const erd = value(erdR, null);
@@ -852,14 +873,16 @@ async function localFor(loc: Located & { coords: LatLng }, lang: Lang, now: Date
   // Where Google has no stops or bus (no key, no transit data, quota), Transitous; never for a network position.
   const open = precise && !erd && (!gStops.length || !gBus) ? await transitousPart(p, now, loc.timeZone).catch(() => null) : null;
   // Stops chain: Erdenet live feed > Google > Transitous (departures) > OpenStreetMap (stops only).
-  const osm = precise && !erd && !gStops.length && !open?.stops.length ? await osmPart(p, lang).catch(() => []) : [];
+  const osm = precise && !erd && !ub?.length && !gStops.length && !open?.stops.length ? await osmPart(p, lang).catch(() => []) : [];
   // OSM stops carry their own `source`; stopsSource stays unset for them (it names a departures source).
-  const stopsSource: Ambient["stopsSource"] = erd?.stops.length ? "erdenet-live" : gStops.length ? "google" : open?.stops.length ? "transitous" : undefined;
+  // In Ulaanbaatar the tracker's stops (lines, buses near) win over Google's bare stops; departures stay Google's.
+  const ubStops = !erd && ub?.length ? ub : null;
+  const stopsSource: Ambient["stopsSource"] = erd?.stops.length ? "erdenet-live" : ubStops ? "u-money" : gStops.length ? "google" : open?.stops.length ? "transitous" : undefined;
   const [where, w] = await Promise.all([photoPlace(loc, c, lang === "en" ? (centre?.city ?? null) : null), world]);
   return {
     traffic: value(trafficR, null),
     city,
-    stops: erd ? erd.stops : gStops.length ? gStops : open?.stops.length ? open.stops : osm,
+    stops: erd ? erd.stops : ubStops ? ubStops : gStops.length ? gStops : open?.stops.length ? open.stops : osm,
     ...(stopsSource ? { stopsSource } : {}),
     // Map pins only: no "nearest taxi" readout.
     taxis: value(taxisR, []),

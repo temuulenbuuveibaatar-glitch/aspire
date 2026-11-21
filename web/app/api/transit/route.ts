@@ -1,6 +1,7 @@
 import { requireUser, signedOut } from "@/lib/auth";
 import { arrivals, getStatic, liveVehicles } from "@/lib/erdenet-transit";
 import { rateLimit, rateLimitKey } from "@/lib/rate-limit";
+import { isUlaanbaatar, mapFeed } from "@/lib/ub-transit";
 
 // GET /api/transit         -> Erdenet's live network: { vehicles, stations, paths, routes, updatedAt }
 // GET /api/transit?live=1  -> { vehicles, updatedAt } only (the client polls this every 10 s once it has the network)
@@ -10,6 +11,9 @@ import { rateLimit, rateLimitKey } from "@/lib/rate-limit";
 // Data: Orkhon ТКХДТ open feed, cached server-side (static 6 h, vehicles 10 s), so upstream sees at most one
 // call per 10 s per instance whatever the client traffic. The per-IP limit is generous because Mongolian
 // carriers put many people behind one CGNAT address; the per-user limit is the real guard.
+// GET /api/transit?city=ub&lat=&lng= -> Ulaanbaatar (U Money's open tracker, lib/ub-transit): the same shape,
+// for the stops near that point; each vehicle is AT a stop (atStop: true), never a GPS fix. Source down:
+// whatever is cached, possibly empty lists (never an error page, never an invented position). credit: "U Money".
 
 export async function GET(req: Request) {
   const limited = rateLimit(req, "transit", 240);
@@ -22,6 +26,17 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const headers = { "Cache-Control": "private, max-age=10" };
   const stop = url.searchParams.get("stop");
+
+  if (url.searchParams.get("city") === "ub") {
+    const lat = Number(url.searchParams.get("lat")), lng = Number(url.searchParams.get("lng"));
+    if (!isUlaanbaatar(lat, lng)) return Response.json({ error: "bad_position" }, { status: 400 });
+    try {
+      return Response.json(await mapFeed(lat, lng), { headers: { "Cache-Control": "private, max-age=30" } });
+    } catch (e) {
+      console.error("transit ub:", e instanceof Error ? e.message : "error");
+      return Response.json({ stations: [], paths: [], routes: [], vehicles: [], updatedAt: null, credit: "U Money" }, { headers });
+    }
+  }
 
   try {
     if (stop !== null) {

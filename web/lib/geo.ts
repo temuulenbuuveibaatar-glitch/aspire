@@ -23,3 +23,6 @@ export const ERDENET_CENTER: LatLng = { lat: 49.0333, lng: 104.0833 };
 export const isErdenet = (lat: number, lng: number): boolean => haversineKm({ lat, lng }, ERDENET_CENTER) <= 30;
 /** Owner of the Erdenet transit feed, credited wherever its data is shown. */
 export const ERDENET_CREDIT = "Орхон ТКХДТ";
+/** Ulaanbaatar's bounding box (the city and its ger districts), for U Money's open bus tracker (lib/ub-transit). */
+export const isUlaanbaatar = (lat: number, lng: number): boolean => lat >= 47.75 && lat <= 48.05 && lng >= 106.6 && lng <= 107.25;
+export const UB_CREDIT = "U Money";

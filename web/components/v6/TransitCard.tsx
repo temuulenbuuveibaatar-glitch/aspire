@@ -47,7 +47,7 @@ export const osmStops = (a: Pick<Ambient, "stops">) => a.stops.filter((s) => (s 
 
 /** The name to credit for a transit source. */
 export const transitCredit = (source: string | null | undefined): string =>
-  source === "erdenet-live" ? ERDENET_CREDIT : source === "transitous" ? "Transitous" : "Google";
+  source === "erdenet-live" ? ERDENET_CREDIT : source === "transitous" ? "Transitous" : source === "u-money" ? "U Money" : "Google";
 
 /**
  * Departures from an /api/ambient snapshot received at `at` (ISO). Erdenet minutes are estimates from
@@ -90,7 +90,8 @@ interface TransitCardProps {
   stopName?: string | null;
   walkMin?: number | null;
   /** Stops with no timetable, nearest first: shown with "No timetable data" when coverage is static. A non-finite distance (a typed city's centre) is not shown. */
-  stops?: { name: string; distanceM: number }[];
+  /** serves: the lines serving the stop; near: lines with a bus at or near it now (Ulaanbaatar). */
+  stops?: { name: string; distanceM: number; serves?: string[]; near?: { line: string; atStop: string }[] }[];
   /** Live vehicles on the map right now (Erdenet feed, Transitous trips). */
   liveBuses?: { count: number; at: string } | null;
   city?: string | null;
@@ -172,6 +173,8 @@ export function TransitCard({ lang, now, coverage, departures, stopName, walkMin
                 <span aria-hidden className="hud-letter">{`${letterOf(i)}.`}</span>
                 <span className="min-w-0 flex-1 text-copy text-ink [overflow-wrap:anywhere]">
                   {s.name}
+                  {!!s.serves?.length && <span lang="mn" className="block text-meta text-ink-faint">{s.serves.join("  ")}</span>}
+                  {s.near?.map((b) => <span key={b.line + b.atStop} className="block text-meta text-accent">{fill(t.busNear, { line: b.line, stop: b.atStop })}</span>)}
                 </span>
                 {distanceText(s.distanceM, lang) && <span className="readout num shrink-0 text-meta text-ink-faint">{distanceText(s.distanceM, lang)}</span>}
               </li>

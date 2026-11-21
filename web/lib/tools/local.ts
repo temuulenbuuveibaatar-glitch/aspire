@@ -6,6 +6,7 @@
 // Clock times use the person's own time zone (ctx.timeZone), never a fixed offset.
 import { arrivals, CREDIT, findStations, findVehicles, getStatic, isErdenet, liveVehicles, moving, nearestStations, type Station, trip } from "@/lib/erdenet-transit";
 import { keywords } from "@/lib/chat-store";
+import { findLine, isUlaanbaatar, lineNow, nearby as ubNearby, UB_CREDIT } from "@/lib/ub-transit";
 import { isGoogleMapsUrl } from "@/lib/links";
 import { directionsUrl, type LatLng, mapsConfigured, type TransitOption, transitOptions } from "@/lib/maps";
 import { MEMORY_MAX } from "@/lib/state";
@@ -167,6 +168,38 @@ async function busByPlate(plate: string) {
   };
 }
 
+const UB = { source: "u-money", credit: `Data: ${UB_CREDIT}` } as const;
+const UB_TRUTH =
+  "Ulaanbaatar (U Money): a bus is only known to be AT or NEAR a stop (say 'at or near <stop>', never an exact position, never minutes); stopsAway is how many stops before the asked stop it is. Credit 'Data: U Money'.";
+
+/** Ulaanbaatar from U Money's tracker: a named line's buses, else the stops near the person. null: nothing to say. */
+async function ubAnswer(route: string, ctx: ToolContext): Promise<object | null> {
+  const at = ctx.device.location;
+  if (route) {
+    const line = await findLine(route);
+    if (line) {
+      const { dirs } = await lineNow(line.id);
+      if (!dirs.length) return null;
+      return {
+        line: line.short,
+        lineName: line.name,
+        // Both directions: the stops (in order) where a bus is at or near now.
+        directions: dirs.map((d) => ({ from: d.stops[0]?.name, to: d.stops[d.stops.length - 1]?.name, stops: d.stops.length, busesAtOrNear: d.stops.filter((s) => d.busAt.includes(s.id)).map((s) => s.name) })),
+        ...UB,
+        note: UB_TRUTH,
+      };
+    }
+  }
+  if (!at || !isUlaanbaatar(at.lat, at.lng)) return null;
+  const { stops } = await ubNearby(at.lat, at.lng, 4);
+  if (!stops.length) return null;
+  return {
+    nearStops: stops.map((s) => ({ stop: s.name, distanceM: s.distanceM, lines: s.lines, busesAtOrNear: s.buses.map((b) => ({ line: b.line, atStop: b.atStop, stopsAway: b.stopsAway })) })),
+    ...UB,
+    note: `${UB_TRUTH} For times, use get_directions with mode 'transit'.`,
+  };
+}
+
 export const nextBus: Tool = {
   name: "get_next_bus",
   label: { mn: "Автобус", en: "Bus" },
@@ -175,6 +208,8 @@ export const nextBus: Tool = {
     TRUTH +
     " Elsewhere: Google Maps transit when a destination ('to') is given, else Transitous (open data; departures near a named stop or the person's position). " +
     OPEN_TRUTH +
+    " In Ulaanbaatar: U Money's open tracker gives the stops near the person, the lines serving them and which lines have a bus at or near which stop now (no minutes); a 'route' (e.g. 'Д:1' or '1') tells where that line's buses are. " +
+    UB_TRUTH +
     " Or use get_directions with mode 'transit'. If the person saved their usual stop in memory, use it.",
   parameters: {
     type: "object",
@@ -241,6 +276,12 @@ export const nextBus: Tool = {
         ...OPEN,
       };
     };
+    // Ulaanbaatar: where buses are now from U Money (no destination asked: a trip is Google's), else as before.
+    const here = ctx.device.location ?? ctx.approxLocation;
+    if (!plate && !to && !stop && here && isUlaanbaatar(here.lat, here.lng)) {
+      const u = await ubAnswer(route, ctx).catch(() => null);
+      if (u) return u;
+    }
     return liveOrGoogle<object>(order, live, google, open, notHere(ctx));
   },
 };
