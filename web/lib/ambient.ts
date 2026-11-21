@@ -14,6 +14,8 @@ import type { Ambient, AmbientAir, AmbientHour, AmbientSource, AmbientNextBus, A
 import { aqiCategory } from "@/lib/ambient-types";
 import { arrivals, isErdenet, nearestStations } from "@/lib/erdenet-transit";
 import { isUlaanbaatar, nearby as ubNearby } from "@/lib/ub-transit";
+import { isBerlinBrandenburg, nearby as vbbNearby } from "@/lib/vbb-transit";
+import { isLondon, nearby as tflNearby } from "@/lib/tfl-transit";
 import type { Lang } from "@/lib/lang";
 import { UA } from "@/lib/site";
 import { streetAddress } from "@/lib/address";
@@ -788,6 +790,52 @@ async function ubPart(p: LatLng): Promise<AmbientStop[] | null> {
   }));
 }
 
+/**
+ * Berlin and Brandenburg: the nearest stops from transport.rest (VBB / BVG data) with the next departures
+ * at the two nearest (live when the API gives a real-time delay, else the timetable). null when it has none.
+ */
+async function vbbPart(p: LatLng, now: Date): Promise<{ stops: AmbientStop[]; nextBus: AmbientNextBus | null } | null> {
+  const near = await vbbNearby(p.lat, p.lng, 8, 2);
+  if (!near.length) return null;
+  const stops = near.map(
+    (s): AmbientStop => ({
+      name: s.name,
+      distanceM: s.distanceM,
+      lat: s.lat,
+      lng: s.lng,
+      ...(s.departures?.length ? { lines: s.departures.slice(0, 4).map((d) => ({ route: d.route, minutes: d.minutes, live: d.live })) } : {}),
+    }),
+  );
+  const soon = near
+    .slice(0, 2)
+    .flatMap((s) => (s.departures ?? []).slice(0, 1).map((d) => ({ ...d, stopName: s.name })))
+    .sort((a, b) => a.minutes - b.minutes)[0];
+  return { stops, nextBus: soon ? { line: soon.route, departsInMin: soon.minutes, source: "vbb", kind: soon.live ? "live" : "scheduled", at: now.toISOString(), stop: soon.stopName } : null };
+}
+
+/**
+ * London: the nearest bus stops from TfL's Unified API with the live arrival predictions at the two nearest
+ * (TfL publishes no vehicle positions: minutes only). null when it has none.
+ */
+async function tflPart(p: LatLng, now: Date): Promise<{ stops: AmbientStop[]; nextBus: AmbientNextBus | null } | null> {
+  const near = await tflNearby(p.lat, p.lng, 8, 2);
+  if (!near.length) return null;
+  const stops = near.map(
+    (s): AmbientStop => ({
+      name: s.name,
+      distanceM: s.distanceM,
+      lat: s.lat,
+      lng: s.lng,
+      ...(s.arrivals?.length ? { lines: s.arrivals.slice(0, 4).map((a) => ({ route: a.route, minutes: a.minutes, live: true })) } : {}),
+    }),
+  );
+  const soon = near
+    .slice(0, 2)
+    .flatMap((s) => (s.arrivals ?? []).slice(0, 1).map((a) => ({ ...a, stopName: s.name })))
+    .sort((a, b) => a.minutes - b.minutes)[0];
+  return { stops, nextBus: soon ? { line: soon.route, departsInMin: soon.minutes, source: "tfl", kind: "live", at: now.toISOString(), stop: soon.stopName } : null };
+}
+
 // ---- snapshot + cache ----------------------------------------------------------------------------
 /** The language-neutral part of a snapshot, cached per coarse cell. */
 interface World {
@@ -849,47 +897,56 @@ async function localFor(loc: Located & { coords: LatLng }, lang: Lang, now: Date
   // A typed city counts: its coords are the geocoded city centre, so stops and departures are the
   // centre's ("Berlin" shows Berlin's), while the UI never offers a walk from it.
   const precise = loc.locatedBy !== "network";
-  const [centreR, taxisR, erdR, ubR] = await Promise.allSettled([
+  const [centreR, taxisR, erdR, ubR, vbbR, tflR] = await Promise.allSettled([
     google ? centreFor(c, loc.city, lang) : null,
     google ? taxisPart(c, p, lang) : [],
     // In Erdenet the city's own feed gives the real stops and buses.
     precise && isErdenet(p.lat, p.lng) ? erdenetPart(p, now) : null,
     // In Ulaanbaatar U Money's tracker gives the real stops, their lines and where buses are now.
     precise && isUlaanbaatar(p.lat, p.lng) ? ubPart(p) : null,
+    // In Berlin and Brandenburg transport.rest gives the real stops and their departures (VBB / BVG data).
+    precise && isBerlinBrandenburg(p.lat, p.lng) ? vbbPart(p, now) : null,
+    // In London TfL gives the real bus stops and live arrival predictions.
+    precise && isLondon(p.lat, p.lng) ? tflPart(p, now) : null,
   ]);
+  // Berlin (VBB) and London (TfL) are both "open" stop sources: at most one applies to a place.
+  const vbb = value(vbbR, null) ?? value(tflR, null);
+  const openSource: "vbb" | "tfl" = value(vbbR, null) ? "vbb" : "tfl";
   const ub = value(ubR, null);
   const centre = value(centreR, null);
   const city = centre?.city ?? loc.city;
   const erd = value(erdR, null);
   // Google's stops and transit elsewhere, or in Erdenet when its feed is down.
   const googleTransit = google && precise && !erd;
+  // Berlin (VBB) and London (TfL): their stops (with departures) stand in for Google's; Google's next bus still answers.
+  const vbbStops = !erd && vbb?.stops.length ? vbb.stops : null;
   const [trafficR, stopsR, busR] = await Promise.allSettled([
     google ? trafficPart(c, centre) : null,
-    googleTransit ? stopsPart(c, p, lang) : [],
+    googleTransit && !vbbStops ? stopsPart(c, p, lang) : [],
     googleTransit ? googleBus(c, centre, lang, now) : null,
   ]);
   const gStops = value(stopsR, []);
   const gBus = value(busR, null);
   // Where Google has no stops or bus (no key, no transit data, quota), Transitous; never for a network position.
-  const open = precise && !erd && (!gStops.length || !gBus) ? await transitousPart(p, now, loc.timeZone).catch(() => null) : null;
+  const open = precise && !erd && !vbbStops?.some((s) => s.lines?.length) && (!gStops.length || !gBus) ? await transitousPart(p, now, loc.timeZone).catch(() => null) : null;
   // Stops chain: Erdenet live feed > Google > Transitous (departures) > OpenStreetMap (stops only).
-  const osm = precise && !erd && !ub?.length && !gStops.length && !open?.stops.length ? await osmPart(p, lang).catch(() => []) : [];
+  const osm = precise && !erd && !ub?.length && !vbbStops && !gStops.length && !open?.stops.length ? await osmPart(p, lang).catch(() => []) : [];
   // OSM stops carry their own `source`; stopsSource stays unset for them (it names a departures source).
   // In Ulaanbaatar the tracker's stops (lines, buses near) win over Google's bare stops; departures stay Google's.
   const ubStops = !erd && ub?.length ? ub : null;
-  const stopsSource: Ambient["stopsSource"] = erd?.stops.length ? "erdenet-live" : ubStops ? "u-money" : gStops.length ? "google" : open?.stops.length ? "transitous" : undefined;
+  const stopsSource: Ambient["stopsSource"] = erd?.stops.length ? "erdenet-live" : ubStops ? "u-money" : vbbStops ? openSource : gStops.length ? "google" : open?.stops.length ? "transitous" : undefined;
   const [where, w] = await Promise.all([photoPlace(loc, c, lang === "en" ? (centre?.city ?? null) : null), world]);
   return {
     traffic: value(trafficR, null),
     city,
-    stops: erd ? erd.stops : ubStops ? ubStops : gStops.length ? gStops : open?.stops.length ? open.stops : osm,
+    stops: erd ? erd.stops : ubStops ? ubStops : vbbStops ? vbbStops : gStops.length ? gStops : open?.stops.length ? open.stops : osm,
     ...(stopsSource ? { stopsSource } : {}),
     // Map pins only: no "nearest taxi" readout.
     taxis: value(taxisR, []),
     // The WHOLE city only (skyline / panorama / cityscape from Commons). No landmark or hotel photos (owner).
     // A night or winter view when the sky shows one.
     photo: where ? await cityPhoto(where.name, photoVariants(w.weather?.sky, w.weather?.tempC), where.country) : null,
-    nextBus: erd ? erd.nextBus : (gBus ?? open?.nextBus ?? null),
+    nextBus: erd ? erd.nextBus : (gBus ?? vbb?.nextBus ?? open?.nextBus ?? null),
   };
 }
 

@@ -46,9 +46,13 @@ interface BusSheetProps {
   feedDown?: boolean;
   /** false when the sheet's own heading already shows the plate. */
   showPlate?: boolean;
+  /** Who gave the position (an open city's feed); left out: the Erdenet operator. */
+  credit?: string;
+  /** false when the route comes from the feed itself, not matched from the position. */
+  matched?: boolean;
 }
 
-export function BusSheet({ bus, route, lang, feedDown = false, showPlate = true }: BusSheetProps) {
+export function BusSheet({ bus, route, lang, feedDown = false, showPlate = true, credit, matched = true }: BusSheetProps) {
   const t = T[lang] ?? T.en;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -103,8 +107,8 @@ export function BusSheet({ bus, route, lang, feedDown = false, showPlate = true 
           </div>
         )}
       </dl>
-      {route && <p className="mt-2 text-ink-muted">{t.matched}</p>}
-      <p className="mt-1 text-ink-muted">{t.source}: <span lang="mn">{ERDENET_CREDIT}</span></p>
+      {route && matched && <p className="mt-2 text-ink-muted">{t.matched}</p>}
+      <p className="mt-1 text-ink-muted">{t.source}: <span lang={credit ? undefined : "mn"}>{credit || ERDENET_CREDIT}</span></p>
     </div>
   );
 }

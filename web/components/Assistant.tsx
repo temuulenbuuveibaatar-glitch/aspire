@@ -56,7 +56,7 @@ import { desktopOpenAction, inDesktopApp } from "@/lib/desktop-bridge";
 import { applyActions, takeDue, useDevice } from "@/lib/device-store";
 import { isImperial, speaks, useDisplayPrefs, useMedia } from "@/lib/display-prefs";
 import type { CityData } from "@/lib/erdenet-city";
-import { isErdenet, isUlaanbaatar } from "@/lib/geo";
+import { isBerlinBrandenburg, isErdenet, isUlaanbaatar } from "@/lib/geo";
 import { greeting, notableFrom, notableSentence } from "@/lib/greeting";
 import { detectTextLanguage, HTML_LANG, isLang, type Lang, speechLang } from "@/lib/lang";
 import { PHOTO_IN_HISTORY } from "@/lib/photo";
@@ -831,8 +831,8 @@ export default function Assistant() {
     [shown, localHour, lang, deviceTags],
   );
   const imperial = isImperial(prefs.units);
-  // Erdenet and Ulaanbaatar draw their own stops from /api/transit.
-  const mapStops = erdenet || ambient?.stopsSource === "u-money" ? [] : (ambient?.stops ?? []).flatMap((s) => (s.lat != null && s.lng != null ? [{ name: s.name, lat: s.lat, lng: s.lng }] : []));
+  // Erdenet, Ulaanbaatar and Berlin draw their own stops from /api/transit.
+  const mapStops = erdenet || ambient?.stopsSource === "u-money" || ambient?.stopsSource === "vbb" ? [] : (ambient?.stops ?? []).flatMap((s) => (s.lat != null && s.lng != null ? [{ name: s.name, lat: s.lat, lng: s.lng }] : []));
   const orbWeather = {
     family: skyFamily(sky.kind),
     windKph: Math.max(0, sky.windKph ?? 0),
@@ -914,6 +914,9 @@ export default function Assistant() {
       taxis={ambient?.taxis ?? []}
       erdenet={erdenet}
       ub={!erdenet && !!coords && ambient?.locatedBy !== "network" && isUlaanbaatar(coords.lat, coords.lng)}
+      berlin={!erdenet && !!coords && ambient?.locatedBy !== "network" && isBerlinBrandenburg(coords.lat, coords.lng)}
+      // Elsewhere: GPS vehicles where an open GTFS-realtime feed covers the map (the server says where).
+      openGps={!erdenet && !!coords && ambient?.locatedBy !== "network" && !isUlaanbaatar(coords.lat, coords.lng) && !isBerlinBrandenburg(coords.lat, coords.lng)}
       // A typed city's coordinates are its centre, not the person: the map then shows the whole town
       // and draws no "you are here" mark.
       locatedBy={ambient?.locatedBy}

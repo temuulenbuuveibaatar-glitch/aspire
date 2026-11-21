@@ -11,7 +11,7 @@
 
 import { ArrowRight, Bus } from "lucide-react";
 import type { Ambient } from "@/lib/ambient-types";
-import { ERDENET_CREDIT } from "@/lib/geo";
+import { ERDENET_CREDIT, TFL_CREDIT, VBB_CREDIT } from "@/lib/geo";
 import type { Lang } from "@/lib/lang";
 import { UI } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
@@ -47,7 +47,7 @@ export const osmStops = (a: Pick<Ambient, "stops">) => a.stops.filter((s) => (s 
 
 /** The name to credit for a transit source. */
 export const transitCredit = (source: string | null | undefined): string =>
-  source === "erdenet-live" ? ERDENET_CREDIT : source === "transitous" ? "Transitous" : source === "u-money" ? "U Money" : "Google";
+  source === "erdenet-live" ? ERDENET_CREDIT : source === "transitous" ? "Transitous" : source === "u-money" ? "U Money" : source === "vbb" ? VBB_CREDIT : source === "tfl" ? TFL_CREDIT : "Google";
 
 /**
  * Departures from an /api/ambient snapshot received at `at` (ISO). Erdenet minutes are estimates from
@@ -59,7 +59,7 @@ export function departuresFromAmbient(a: Pick<Ambient, "stops" | "nextBus" | "st
   const from = a.stopsSource;
   if (lines.length && from) {
     // Only Erdenet's minutes are worked out from vehicle positions; any other source's lines are its timetable.
-    const kind = (l: { live?: boolean }): Departure["kind"] => (from === "transitous" ? (l.live ? "live" : "scheduled") : from === "erdenet-live" ? "estimated" : "scheduled");
+    const kind = (l: { live?: boolean }): Departure["kind"] => (from === "transitous" || from === "vbb" || from === "tfl" ? (l.live ? "live" : "scheduled") : from === "erdenet-live" ? "estimated" : "scheduled");
     return lines.map((l) => ({ route: l.route, minutes: l.minutes, kind: kind(l), at, source: transitCredit(from) }));
   }
   const b = a.nextBus;

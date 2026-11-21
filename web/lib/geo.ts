@@ -26,3 +26,9 @@ export const ERDENET_CREDIT = "Орхон ТКХДТ";
 /** Ulaanbaatar's bounding box (the city and its ger districts), for U Money's open bus tracker (lib/ub-transit). */
 export const isUlaanbaatar = (lat: number, lng: number): boolean => lat >= 47.75 && lat <= 48.05 && lng >= 106.6 && lng <= 107.25;
 export const UB_CREDIT = "U Money";
+/** Berlin and Brandenburg (the VBB area), for the transport.rest API (lib/vbb-transit). */
+export const isBerlinBrandenburg = (lat: number, lng: number): boolean => lat >= 51.3 && lat <= 53.6 && lng >= 11.2 && lng <= 14.8;
+export const VBB_CREDIT = "VBB / BVG via transport.rest";
+/** Greater London, for TfL's Unified API (lib/tfl-transit): stops and live arrival predictions, no vehicle positions. */
+export const isLondon = (lat: number, lng: number): boolean => lat >= 51.28 && lat <= 51.7 && lng >= -0.52 && lng <= 0.34;
+export const TFL_CREDIT = "Powered by TfL Open Data";

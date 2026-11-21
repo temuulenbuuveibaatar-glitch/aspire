@@ -108,8 +108,8 @@ export interface AmbientTaxi {
 export interface AmbientNextBus {
   line: string;
   departsInMin: number;
-  /** "erdenet-live": the city's live feed (credit Орхон ТКХДТ); "google": Google transit; "transitous": Transitous open data. */
-  source: "erdenet-live" | "google" | "transitous";
+  /** "erdenet-live": the city's live feed (credit Орхон ТКХДТ); "google": Google transit; "transitous": Transitous open data; "vbb": Berlin/Brandenburg via transport.rest; "tfl": London, TfL live arrival predictions. */
+  source: "erdenet-live" | "google" | "transitous" | "vbb" | "tfl";
   /** live: a vehicle position or real-time feed; scheduled: a timetable; estimate: inferred. Absent: treat as scheduled. */
   kind?: "live" | "scheduled" | "estimate";
   /** Server time (ISO) the estimate was made: the client counts down from it and drops it when old. */
@@ -131,8 +131,8 @@ export interface Ambient {
   air: AmbientAir | null;
   traffic: AmbientTraffic | null;
   stops: AmbientStop[];
-  /** Where `stops` came from (absent when there are none). "u-money": Ulaanbaatar's open bus tracker (credit U Money). */
-  stopsSource?: "erdenet-live" | "google" | "transitous" | "u-money";
+  /** Where `stops` came from (absent when there are none). "u-money": Ulaanbaatar's open bus tracker (credit U Money); "vbb": Berlin/Brandenburg (credit VBB / BVG via transport.rest; `live` from the real-time delay); "tfl": London (credit Powered by TfL Open Data; live arrival predictions). */
+  stopsSource?: "erdenet-live" | "google" | "transitous" | "u-money" | "vbb" | "tfl";
   photo?: AmbientPhoto | null;
   /** Exact street address of a device position ("Кувейтийн гудамж 6-1, Баян-Өндөр"); null otherwise. */
   address?: string | null;

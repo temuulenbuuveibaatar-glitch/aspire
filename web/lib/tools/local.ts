@@ -7,6 +7,8 @@
 import { arrivals, CREDIT, findStations, findVehicles, getStatic, isErdenet, liveVehicles, moving, nearestStations, type Station, trip } from "@/lib/erdenet-transit";
 import { keywords } from "@/lib/chat-store";
 import { findLine, isUlaanbaatar, lineNow, nearby as ubNearby, UB_CREDIT } from "@/lib/ub-transit";
+import { isBerlinBrandenburg, nearby as vbbNearby, VBB_CREDIT } from "@/lib/vbb-transit";
+import { isLondon, nearby as tflNearby, TFL_CREDIT, TFL_OS_CREDIT } from "@/lib/tfl-transit";
 import { isGoogleMapsUrl } from "@/lib/links";
 import { directionsUrl, type LatLng, mapsConfigured, type TransitOption, transitOptions } from "@/lib/maps";
 import { MEMORY_MAX } from "@/lib/state";
@@ -200,6 +202,57 @@ async function ubAnswer(route: string, ctx: ToolContext): Promise<object | null>
   };
 }
 
+const VBB = { source: "vbb", credit: `Data: ${VBB_CREDIT}` } as const;
+const VBB_TRUTH =
+  "Berlin and Brandenburg (VBB / BVG via transport.rest): minutes include the real-time delay when live is true (delayMin is that delay); live false means the timetable only, say 'scheduled'. Credit 'Data: VBB / BVG via transport.rest'.";
+
+/** Berlin and Brandenburg from transport.rest: the next departures at the stops near the person. null: nothing to say. */
+async function vbbAnswer(route: string, ctx: ToolContext): Promise<object | null> {
+  const at = ctx.device.location;
+  if (!at || !isBerlinBrandenburg(at.lat, at.lng)) return null;
+  const stops = await vbbNearby(at.lat, at.lng, 3, 3);
+  const withDeps = stops.filter((s) => s.departures?.some((d) => sameRoute(d.route, route)));
+  if (!withDeps.length) return null;
+  return {
+    now: clockIn(ctx.now, zoneOr(ctx.timeZone)),
+    note: "Stops near the person",
+    nearStops: withDeps.map((s) => ({
+      stop: s.name,
+      distanceM: s.distanceM,
+      departures: (s.departures ?? [])
+        .filter((d) => sameRoute(d.route, route))
+        .slice(0, 6)
+        .map((d) => ({ route: d.route, towards: d.headsign, minutes: d.minutes, live: d.live, ...(d.delayMin ? { delayMin: d.delayMin } : {}) })),
+    })),
+    ...VBB,
+    truth: VBB_TRUTH,
+  };
+}
+
+const TFL = { source: "tfl", credit: `${TFL_CREDIT}. ${TFL_OS_CREDIT}` } as const;
+const TFL_TRUTH =
+  "London (TfL): live arrival predictions at the stop (minutes), not bus positions; never say where a bus is. Credit 'Powered by TfL Open Data'.";
+
+/** London from TfL's Unified API: live arrival predictions at the stops near the person. null: nothing to say. */
+async function tflAnswer(route: string, ctx: ToolContext): Promise<object | null> {
+  const at = ctx.device.location;
+  if (!at || !isLondon(at.lat, at.lng)) return null;
+  const stops = await tflNearby(at.lat, at.lng, 3, 3);
+  const withArr = stops.filter((s) => s.arrivals?.some((a) => sameRoute(a.route, route)));
+  if (!withArr.length) return null;
+  return {
+    now: clockIn(ctx.now, zoneOr(ctx.timeZone)),
+    note: "Stops near the person",
+    nearStops: withArr.map((s) => ({
+      stop: s.name,
+      distanceM: s.distanceM,
+      arrivals: (s.arrivals ?? []).filter((a) => sameRoute(a.route, route)).slice(0, 6).map((a) => ({ route: a.route, towards: a.headsign, minutes: a.minutes, live: true })),
+    })),
+    ...TFL,
+    truth: TFL_TRUTH,
+  };
+}
+
 export const nextBus: Tool = {
   name: "get_next_bus",
   label: { mn: "Автобус", en: "Bus" },
@@ -210,6 +263,10 @@ export const nextBus: Tool = {
     OPEN_TRUTH +
     " In Ulaanbaatar: U Money's open tracker gives the stops near the person, the lines serving them and which lines have a bus at or near which stop now (no minutes); a 'route' (e.g. 'Д:1' or '1') tells where that line's buses are. " +
     UB_TRUTH +
+    " In Berlin and Brandenburg: the next departures at the stops near the person (VBB / BVG data via transport.rest). " +
+    VBB_TRUTH +
+    " In London: live arrival predictions at the bus stops near the person (TfL). " +
+    TFL_TRUTH +
     " Or use get_directions with mode 'transit'. If the person saved their usual stop in memory, use it.",
   parameters: {
     type: "object",
@@ -281,6 +338,16 @@ export const nextBus: Tool = {
     if (!plate && !to && !stop && here && isUlaanbaatar(here.lat, here.lng)) {
       const u = await ubAnswer(route, ctx).catch(() => null);
       if (u) return u;
+    }
+    // Berlin and Brandenburg: departures near the person from VBB / BVG data, else as before (Google, Transitous).
+    if (!plate && !to && !stop && ctx.device.location && isBerlinBrandenburg(ctx.device.location.lat, ctx.device.location.lng)) {
+      const v = await vbbAnswer(route, ctx).catch(() => null);
+      if (v) return v;
+    }
+    // London: TfL's live arrival predictions near the person, else as before.
+    if (!plate && !to && !stop && ctx.device.location && isLondon(ctx.device.location.lat, ctx.device.location.lng)) {
+      const l = await tflAnswer(route, ctx).catch(() => null);
+      if (l) return l;
     }
     return liveOrGoogle<object>(order, live, google, open, notHere(ctx));
   },
