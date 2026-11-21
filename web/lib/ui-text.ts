@@ -1190,3 +1190,152 @@ export const POWER_TEXT: Record<Lang, PowerText> = {
     units: { MW: "MW", TWh: "TWh", "million kWh": "Mio. kWh", "kWh per person": "kWh pro Person" },
   },
 };
+
+/** Live translation between two people (components/aspire/TranslateSheet.tsx). `{from}` and `{to}` are language names. */
+export interface TranslateText {
+  title: string;
+  open: string;
+  langA: string;
+  langB: string;
+  swap: string;
+  talk: string;
+  listening: string;
+  translating: string;
+  speaking: string;
+  stop: string;
+  typeLabel: string;
+  typePlaceholder: string;
+  send: string;
+  empty: string;
+  transcript: string;
+  clear: string;
+  original: string;
+  direction: string;
+  failed: string;
+  busy: string;
+  tooLong: string;
+  signedOut: string;
+}
+
+export const TRANSLATE_TEXT: Record<Lang, TranslateText> = {
+  mn: {
+    title: "Шууд орчуулга",
+    open: "Шууд орчуулга нээх",
+    langA: "Хэл А",
+    langB: "Хэл Б",
+    swap: "Хэлийг солих",
+    talk: "Дарж ярина уу",
+    listening: "Сонсож байна. Дуусаад дарна уу",
+    translating: "Орчуулж байна",
+    speaking: "Уншиж байна. Зогсоохын тулд дарна уу",
+    stop: "Зогсоох",
+    typeLabel: "Бичиж орчуулах",
+    typePlaceholder: "Энд бичнэ үү",
+    send: "Орчуулах",
+    empty: "Хоёр хэлээ сонгоод товчийг дарж ярина уу. Аспайр аль хэлээр ярьсныг таниад нөгөө хэл рүү орчуулж, чангаар уншина.",
+    transcript: "Яриа",
+    clear: "Ярианы түүхийг арилгах",
+    original: "Эх",
+    direction: "Эх хэл {from}, орчуулга {to}",
+    failed: "Орчуулж чадсангүй. Дахин оролдоно уу.",
+    busy: "Хэт олон хүсэлт ирлээ. Түр хүлээгээд дахин оролдоно уу.",
+    tooLong: "Хэт урт байна. Богино хэсгээр хувааж хэлнэ үү.",
+    signedOut: "Орчуулахын тулд нэвтэрнэ үү.",
+  },
+  zh: {
+    title: "实时翻译",
+    open: "打开实时翻译",
+    langA: "语言 A",
+    langB: "语言 B",
+    swap: "交换语言",
+    talk: "点击后说话",
+    listening: "正在听。说完请点击",
+    translating: "正在翻译",
+    speaking: "正在朗读。点击停止",
+    stop: "停止",
+    typeLabel: "输入文字翻译",
+    typePlaceholder: "在此输入",
+    send: "翻译",
+    empty: "选好两种语言，点击按钮说话。Aspire 会识别说的是哪种语言，翻译成另一种并朗读出来。",
+    transcript: "对话",
+    clear: "清除对话记录",
+    original: "原文",
+    direction: "{from}译为{to}",
+    failed: "翻译失败，请再试一次。",
+    busy: "请求太多，请稍后再试。",
+    tooLong: "内容太长，请分成几段来说。",
+    signedOut: "请先登录再使用翻译。",
+  },
+  en: {
+    title: "Live translation",
+    open: "Open live translation",
+    langA: "Language A",
+    langB: "Language B",
+    swap: "Swap languages",
+    talk: "Tap and speak",
+    listening: "Listening. Tap when done",
+    translating: "Translating",
+    speaking: "Speaking. Tap to stop",
+    stop: "Stop",
+    typeLabel: "Type to translate",
+    typePlaceholder: "Type here",
+    send: "Translate",
+    empty: "Pick two languages, then tap the button and speak. Aspire works out which of the two you used, translates it into the other and reads it aloud.",
+    transcript: "Conversation",
+    clear: "Clear the conversation",
+    original: "Original",
+    direction: "{from} to {to}",
+    failed: "That could not be translated. Please try again.",
+    busy: "Too many requests at once. Wait a moment and try again.",
+    tooLong: "That is too long. Please say it in shorter parts.",
+    signedOut: "Please sign in to translate.",
+  },
+  ru: {
+    title: "Живой перевод",
+    open: "Открыть живой перевод",
+    langA: "Язык А",
+    langB: "Язык Б",
+    swap: "Поменять языки",
+    talk: "Нажмите и говорите",
+    listening: "Слушаю. Нажмите, когда закончите",
+    translating: "Перевожу",
+    speaking: "Читаю вслух. Нажмите, чтобы остановить",
+    stop: "Стоп",
+    typeLabel: "Ввести текст для перевода",
+    typePlaceholder: "Введите здесь",
+    send: "Перевести",
+    empty: "Выберите два языка, нажмите кнопку и говорите. Аспайр определит, на каком из двух вы говорили, переведёт на другой и прочитает вслух.",
+    transcript: "Разговор",
+    clear: "Очистить разговор",
+    original: "Оригинал",
+    direction: "{from}, перевод на {to}",
+    failed: "Не удалось перевести. Попробуйте ещё раз.",
+    busy: "Слишком много запросов. Подождите немного и попробуйте снова.",
+    tooLong: "Слишком длинно. Скажите это частями.",
+    signedOut: "Войдите, чтобы переводить.",
+  },
+  de: {
+    title: "Live-Übersetzung",
+    open: "Live-Übersetzung öffnen",
+    langA: "Sprache A",
+    langB: "Sprache B",
+    swap: "Sprachen tauschen",
+    talk: "Tippen und sprechen",
+    listening: "Ich höre zu. Zum Beenden tippen",
+    translating: "Wird übersetzt",
+    speaking: "Wird vorgelesen. Zum Anhalten tippen",
+    stop: "Stopp",
+    typeLabel: "Text zum Übersetzen eingeben",
+    typePlaceholder: "Hier eingeben",
+    send: "Übersetzen",
+    empty: "Wählen Sie zwei Sprachen, tippen Sie dann auf die Taste und sprechen Sie. Aspire erkennt, welche der beiden Sie benutzt haben, übersetzt in die andere und liest es vor.",
+    transcript: "Gespräch",
+    clear: "Gespräch löschen",
+    original: "Original",
+    direction: "{from} nach {to}",
+    failed: "Das ließ sich nicht übersetzen. Bitte versuchen Sie es noch einmal.",
+    busy: "Zu viele Anfragen auf einmal. Bitte kurz warten und erneut versuchen.",
+    tooLong: "Das ist zu lang. Bitte in kürzeren Teilen sagen.",
+    signedOut: "Bitte melden Sie sich an, um zu übersetzen.",
+  },
+};

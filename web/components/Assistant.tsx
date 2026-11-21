@@ -9,6 +9,11 @@
 // bar fixed at the bottom, so the agent is one tap away. Every figure carries its
 // source and age, unknown is said and never invented, and there is no taxi readout (taxis are map pins).
 //
+// The frame: the instrument bar stays at the top of the screen with the page scrolling under it, the
+// side columns stay in view below it, and every panel carries a three-digit index in the order the
+// eye meets it (001 station, 002 map, 003 traffic, 004 news, 005 transit, 006 air, 007 sun). That
+// order is also the order the panels wipe in on load, 40 ms apart.
+//
 // Live data: /api/ambient every 3 min (lib/use-ambient), /api/city every 60 s (Erdenet traffic cameras,
 // parking, fuel), Erdenet's live buses every 30 s; all only while visible. "Live cameras" (and a
 // find_cameras answer) opens the camera sheet (/api/cameras) for the place shown.
@@ -23,7 +28,7 @@
 import { Bookmark, Fuel, LayoutDashboard, Map as MapIcon, MessageCircle, Newspaper, SquareParking, Volume2, VolumeX } from "lucide-react";
 import { MotionConfig, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { isCard } from "@/components/aspire/ActionCard";
 import { useDailyBriefing } from "@/components/aspire/BriefingCard";
 import { CameraSheet } from "@/components/aspire/CameraSheet";
@@ -40,6 +45,7 @@ import { AirCard } from "@/components/v6/AirCard";
 import { ageS, PROVIDER, type CardState, type Provenance } from "@/components/v6/Card";
 import { CitySheet, cityTabs, stationsSelling, type CityTab } from "@/components/v6/CitySheet";
 import { HeroCard, placeClock } from "@/components/v6/HeroCard";
+import { Reveal } from "@/components/v6/hud";
 import { SunCard } from "@/components/v6/SunCard";
 import { TopNav, type V6View } from "@/components/v6/TopNav";
 import { TrafficCard, trafficProvenance } from "@/components/v6/TrafficCard";
@@ -63,9 +69,11 @@ import { cn } from "@/lib/utils";
 import { isAllowedWebhook } from "@/lib/webhooks";
 
 type Msg = ChatMessage;
+type SheetName = "settings" | "connections" | "memory" | "menu" | "where" | "translate" | null;
 import { useAuth as useChatAuth } from "@clerk/nextjs";
+import { TranslateSheet } from "@/components/aspire/TranslateSheet";
 import { appendChat, loadChat, startNewChat, type ChatInput } from "@/lib/chat-store";
-type SheetName = "settings" | "connections" | "memory" | "menu" | "where" | null;
+import { TRANSLATE_TEXT } from "@/lib/ui-text";
 /** The desktop right column's tab (below WIDE; wider, all three show at once). */
 type Rail = "agent" | "map" | "news";
 
@@ -85,8 +93,8 @@ const WHERE_KEY = "aspire-where";
 const ENGINE: Record<string, string> = { elevenlabs: "ElevenLabs", azure: "Azure", gemini: "Gemini", omnivoice: "OmniVoice" };
 const GUARDED = /^\/api\/(ask|listen|speak|send|briefing|ambient|transit|city|cameras|calendar|news)$/;
 
-/** Desktop right-hand columns: under the nav (16 px padding, 61 px nav, 20 px gap), full height, kept in view. */
-const RAIL = "lg:sticky lg:top-5 lg:h-[calc(100dvh-117px)]";
+/** Desktop right-hand columns: under the instrument bar, full height, kept in view (frame.css measures them from the bar). */
+const RAIL = "fr-rail";
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const storeIn = (area: () => Storage) => ({
@@ -388,6 +396,12 @@ export default function Assistant() {
     },
   });
   const { phase, setPhase, speak, stop: stopSpeech } = voice;
+  // True from Enter until the deferred "thinking" phase lands (askBrain sets it), so a second Enter in
+  // that gap is not sent twice. Any phase change hands the guard back to `phase` itself.
+  const asking = useRef(false);
+  useEffect(() => {
+    asking.current = false;
+  }, [phase]);
   // Spoken answers switched off (here, in Settings, or in another tab): silence a reply that is playing or still loading.
   useEffect(() => {
     if (!speechOn) stopSpeech();
@@ -440,7 +454,10 @@ export default function Assistant() {
       setNotice("");
       chooseLang(l);
       stopSpeech(); // a new question cuts short the last answer's voice (playing or still loading)
-      setPhase("thinking");
+      // The bubble and the cleared box paint in the frame after Enter; the thinking state (orb, radar,
+      // thinking row) follows as a transition, so it never holds that frame. `asking` guards the gap.
+      asking.current = true;
+      startTransition(() => setPhase("thinking"));
       const history = messages
         .filter((m) => !m.error)
         .slice(-8)
@@ -562,14 +579,14 @@ export default function Assistant() {
   const send = (text: string) => {
     const q = text.trim();
     // A typed question is never ignored while Aspire is talking: it cuts the speech short and is sent.
-    if (!q || (phase !== "idle" && phase !== "speaking")) return;
+    if (!q || asking.current || (phase !== "idle" && phase !== "speaking")) return;
     voice.unlock(); // inside the tap, before any await: iOS plays the reply only then (nothing with spoken answers off)
     acceptConsent();
     setDraft("");
     void askBrain(q, detectTextLanguage(q, lang));
   };
   const sendPhoto = (text: string, image: string | null) => {
-    if (phase !== "idle" && phase !== "speaking") return;
+    if (asking.current || (phase !== "idle" && phase !== "speaking")) return;
     if (!image) return setNotice(t.error);
     voice.unlock();
     acceptConsent();
@@ -608,8 +625,9 @@ export default function Assistant() {
     refocus();
   };
   // A searched city replaces the person's own position until they go back to it (the GPS, asked again).
+  // The promise goes back to the button, which shows that it is working while the lookup runs.
   const backToMe = () =>
-    void setShareLocation(true).then((ok) => {
+    setShareLocation(true).then((ok) => {
       if (ok) setCity("");
     });
   // Full screen map (phones): a history entry so Back closes it, the app behind turns inert, and
@@ -690,6 +708,18 @@ export default function Assistant() {
       ro.disconnect();
       root.removeProperty("--dock-h");
     };
+  }, [desktop]);
+
+  // Phones: which part of the one long page is on screen (the cards or the agent), for the dock's
+  // orange mark. It changes only when the agent crosses the middle of the screen, never per frame.
+  const [atAgent, setAtAgent] = useState(false);
+  useEffect(() => {
+    if (desktop || typeof IntersectionObserver === "undefined") return;
+    const el = document.getElementById("aspire-agent");
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => setAtAgent(entries[entries.length - 1]?.isIntersecting === true), { rootMargin: "-45% 0px -45% 0px" });
+    io.observe(el);
+    return () => io.disconnect();
   }, [desktop]);
 
   // Keys: Cmd/Ctrl+K searches cities; Space on an unscrollable page with nothing focused (or only a
@@ -812,8 +842,10 @@ export default function Assistant() {
   // An IP guess is said to be one, and the place picker lets the person fix it.
   const approx = ambient?.locatedBy === "network";
   const place = ambient?.place ? (approx ? `${ambient.place}, ${t.hud.approx}` : ambient.place) : (settings.city ?? null);
-  // Loading also while the saved settings are still being read (the request waits for them), not "no data".
-  const loading: CardState | undefined = ambient === null && (ambientOn || (ready && !loaded)) ? "loading" : undefined;
+  // Loading also before the page has woken up and while the saved settings are still being read (the
+  // request waits for them): the server's first frame must not say "no data" about a city it has not
+  // asked about yet.
+  const loading: CardState | undefined = ambient === null && (ambientOn || !ready || !loaded) ? "loading" : undefined;
   const timeZone = ambient?.timeZone ?? null;
 
   // Source and age of every figure (each card's source line; the agent's source chips).
@@ -865,7 +897,7 @@ export default function Assistant() {
 
   // Only once the screen language is known, so the first request is not wasted on the "en" default.
   // The shown place's country (a typed "Tokyo" reads Japan's news); none -> the server uses the network's.
-  const news = langReady ? <NewsStrip lang={lang} country={erdenet ? "mn" : (ambient?.country ?? null)} max={desktop ? 8 : 3} /> : null;
+  const news = langReady ? <NewsStrip lang={lang} country={erdenet ? "mn" : (ambient?.country ?? null)} max={desktop ? 8 : 3} index="004" /> : null;
 
   const map = (full: boolean, className?: string) => (
     <LiveMap
@@ -874,6 +906,9 @@ export default function Assistant() {
       stops={mapStops}
       taxis={ambient?.taxis ?? []}
       erdenet={erdenet}
+      // A typed city's coordinates are its centre, not the person: the map then shows the whole town
+      // and draws no "you are here" mark.
+      locatedBy={ambient?.locatedBy}
       fullscreen={full}
       onClose={full ? closeFullMap : undefined}
       className={full ? undefined : cn("rounded-[var(--radius-xl)]", className)}
@@ -945,7 +980,7 @@ export default function Assistant() {
           )
         }
         state={loading}
-        index={1}
+        index="003"
         onRetry={cityFeed.reload}
       />
       <TransitCard
@@ -962,11 +997,11 @@ export default function Assistant() {
         prov={transit?.prov}
         // No stops or buses "from here" for an IP guess: ask for the place instead.
         state={loading ?? (ambient && (approx || !ambient.locatedBy) ? "denied" : "ready")}
-        index={2}
+        index="005"
         onRetry={reloadAmbient}
         onViewRoutes={openMap}
       />
-      <AirCard className="xl:min-h-[240px]" lang={lang} air={air} pm25={air?.pm25} prov={airProv} state={loading} index={3} onRetry={reloadAmbient} />
+      <AirCard className="xl:min-h-[240px]" lang={lang} air={air} pm25={air?.pm25} prov={airProv} state={loading} index="006" onRetry={reloadAmbient} />
       <SunCard
         className="xl:min-h-[240px]"
         lang={lang}
@@ -977,7 +1012,7 @@ export default function Assistant() {
         autoScene={prefs.skyEffects}
         onAutoScene={(on) => setPrefs({ skyEffects: on })}
         state={loading}
-        index={4}
+        index="007"
       />
     </div>
   );
@@ -1024,9 +1059,9 @@ export default function Assistant() {
           {empty && (
             <>
               <p className="text-copy text-ink-muted">{speechOn ? t.tapOrSay : t.typeBelow}</p>
-              <ul aria-label={t.suggestionsLabel} className="mt-3 flex flex-col gap-2">
-                {starters.map((s) => (
-                  <li key={s.kind}>
+              <ul aria-label={t.suggestionsLabel} className="ag-starters mt-3 flex flex-col">
+                {starters.map((s, i) => (
+                  <li key={s.kind} className="hud-row" style={{ "--hud-i": i } as CSSProperties}>
                     <button
                       type="button"
                       // The starters unmount once sent: focus moves to the conversation, not to <body>.
@@ -1036,9 +1071,12 @@ export default function Assistant() {
                         document.getElementById("aspire-thread")?.focus({ preventScroll: true });
                       }}
                       aria-disabled={busy || undefined}
-                      className="press min-h-11 w-full rounded-[var(--radius-md)] bg-surface-2 px-4 py-3 text-left text-copy text-ink aria-disabled:opacity-60"
+                      className="press ag-starter min-h-11 w-full py-3 text-left text-copy text-ink aria-disabled:opacity-60"
                     >
-                      {s.label}
+                      {/* Lettered like every other row: an orange letter, the question, an arrow. */}
+                      <span aria-hidden className="ag-starter-k">{String.fromCharCode(65 + i)}.</span>
+                      <span className="min-w-0 flex-1">{s.label}</span>
+                      <span aria-hidden className="ag-starter-go">{"->"}</span>
                     </button>
                   </li>
                 ))}
@@ -1104,8 +1142,9 @@ export default function Assistant() {
         </a>
 
         {/* Under the full-screen map: inert, and on phones not rendered at all (no hidden canvas loops). The
-            whole width is used: no side margins beyond the gutters. */}
-        <div inert={covered} hidden={mapFull && !desktop} className="w-full pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] pt-[max(16px,env(safe-area-inset-top))] pb-[calc(var(--dock-h,200px)+16px)] md:px-6 lg:pb-6 [@media(max-height:30rem)]:pb-4">
+            bar runs edge to edge and stays at the top (it keeps the notch clear itself); the content
+            under it uses the whole width: no side margins beyond the gutters. */}
+        <div inert={covered} hidden={mapFull && !desktop} className="w-full">
           <TopNav
             lang={lang}
             view={tabs && rail === "map" ? "map" : "overview"}
@@ -1116,93 +1155,112 @@ export default function Assistant() {
             mac={mac}
           />
 
-          <div
-            style={{ "--agent-w": agentWide ? "clamp(480px,40vw,760px)" : "clamp(360px,28vw,520px)" } as CSSProperties}
-            className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_var(--agent-w)] min-[112.5rem]:grid-cols-[minmax(0,1fr)_clamp(380px,22vw,600px)_var(--agent-w)]"
-          >
-            <main tabIndex={-1} className="@container flex min-w-0 flex-col gap-5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-              <HeroCard
-                lang={lang}
-                place={place}
-                sky={sky}
-                weather={w}
-                photo={photo}
-                fallback={keptPhoto}
-                onPhotoError={forgetPhoto}
-                timeZone={timeZone}
-                now={now}
-                coords={coords}
-                imperial={imperial}
-                prov={weatherProv}
-                state={loading}
-                effects={prefs.skyEffects && !mapFull}
-                onOpenMap={openMap}
-                onPlace={() => openSheet("where")}
-              />
-              {cards}
-              {/* Phones: the news under the cards (desktop: in the right column). */}
-              {!desktop && news}
-            </main>
-            {/* Wide screens: the map over the news, in their own column. */}
-            {desktop && wide && (
-              <section aria-label={v6.cityMap} className={cn("flex min-w-0 flex-col gap-5", RAIL)}>
-                {!mapFull && map(false, "h-[clamp(320px,52dvh,560px)] shrink-0")}
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{news}</div>
-              </section>
-            )}
-            {/* Phones: a scroll to the agent's end stops above the dock, so the newest reply shows. */}
-            <div id="aspire-agent" className={cn("min-w-0 scroll-mt-4 scroll-mb-[calc(var(--dock-h,220px)+8px)] lg:flex lg:scroll-mb-0 lg:flex-col lg:gap-3", RAIL)}>
-              {tabs && (
-                <div role="group" aria-label={v6.rail} className="grid shrink-0 grid-cols-3 gap-1 rounded-[var(--radius-md)] bg-surface-2 p-1">
-                  {(
-                    [
-                      ["agent", t.hud.agent, MessageCircle],
-                      ["map", v6.tabMap, MapIcon],
-                      ["news", v6.news, Newspaper],
-                    ] as const
-                  ).map(([id, label, Icon]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={rail === id}
-                      onClick={() => setRail(id)}
-                      onPointerEnter={id === "map" ? () => void prefetchMap() : undefined}
-                      className={cn(
-                        "press flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[var(--radius-sm)] px-2 text-copy",
-                        rail === id ? "bg-surface-3 text-ink shadow-[inset_0_-2px_0_var(--color-accent)]" : "text-ink-muted hover:text-ink",
-                      )}
-                    >
-                      <Icon aria-hidden className="size-4 shrink-0" />
-                      <span className="truncate">{label}</span>
-                    </button>
-                  ))}
+          <div className="w-full pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] pb-[calc(var(--dock-h,200px)+16px)] md:px-6 lg:pb-6 [@media(max-height:30rem)]:pb-4">
+            <div
+              style={{ "--agent-w": agentWide ? "clamp(480px,40vw,760px)" : "clamp(360px,28vw,520px)" } as CSSProperties}
+              className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_var(--agent-w)] min-[112.5rem]:grid-cols-[minmax(0,1fr)_clamp(380px,22vw,600px)_var(--agent-w)]"
+            >
+              <main tabIndex={-1} className="@container flex min-w-0 flex-col gap-5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                <HeroCard
+                  lang={lang}
+                  place={place}
+                  sky={sky}
+                  weather={w}
+                  photo={photo}
+                  fallback={keptPhoto}
+                  onPhotoError={forgetPhoto}
+                  timeZone={timeZone}
+                  now={now}
+                  coords={coords}
+                  imperial={imperial}
+                  prov={weatherProv}
+                  state={loading}
+                  effects={prefs.skyEffects && !mapFull}
+                  index="001"
+                  onOpenMap={openMap}
+                  onPlace={() => openSheet("where")}
+                />
+                {cards}
+                {/* Phones: the news under the cards (desktop: in the right column). */}
+                {!desktop && news}
+              </main>
+              {/* The server cannot know the screen: until the page wakes up, a wide screen gets an empty
+                  column of the map's own height (CSS decides whether it shows), so the agent does not jump
+                  from the middle column to the right one at hydration. */}
+              {!ready && (
+                <div aria-hidden className="hidden min-w-0 flex-col gap-5 min-[112.5rem]:flex">
+                  <div className="hud-panel fr-map-ph h-[clamp(320px,52dvh,560px)] shrink-0">
+                    <span className="hud-readout">{"// MAP"}</span>
+                    <span className="fr-map-ph-bar">
+                      {Array.from({ length: 12 }, (_, i) => (
+                        <i key={i} style={{ "--hud-i": i } as CSSProperties} />
+                      ))}
+                    </span>
+                  </div>
                 </div>
               )}
-              {agent}
-              {tabs && rail === "map" && !mapFull && (
-                <section aria-label={v6.cityMap} className="flex min-h-0 flex-1 flex-col">
-                  {map(false, "min-h-[320px] flex-1")}
+              {/* Wide screens: the map over the news, in their own column. */}
+              {desktop && wide && (
+                <section aria-label={v6.cityMap} className={cn("flex min-w-0 flex-col gap-5", RAIL)}>
+                  {!mapFull && map(false, "h-[clamp(320px,52dvh,560px)] shrink-0")}
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{news}</div>
                 </section>
               )}
-              {tabs && rail === "news" && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{news}</div>}
+              {/* Phones: a scroll to the agent's end stops above the dock, so the newest reply shows. */}
+              <div id="aspire-agent" className={cn("min-w-0 scroll-mt-4 scroll-mb-[calc(var(--dock-h,220px)+8px)] lg:flex lg:scroll-mb-0 lg:flex-col lg:gap-3", RAIL)}>
+                {tabs && (
+                  <div role="group" aria-label={v6.rail} style={{ "--fr-i": 3 } as CSSProperties} className="fr-seg">
+                    {(
+                      [
+                        ["agent", t.hud.agent, MessageCircle],
+                        ["map", v6.tabMap, MapIcon],
+                        ["news", v6.news, Newspaper],
+                      ] as const
+                    ).map(([id, label, Icon]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={rail === id}
+                        // The orange rule under the shown part grows from the left (hud-rule reads data-active).
+                        data-active={rail === id || undefined}
+                        onClick={() => setRail(id)}
+                        onPointerEnter={id === "map" ? () => void prefetchMap() : undefined}
+                        className="press hud-rule fr-seg-btn"
+                      >
+                        <Icon aria-hidden className="size-4 shrink-0" />
+                        <span className="truncate">{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {agent}
+                {tabs && rail === "map" && !mapFull && (
+                  <section aria-label={v6.cityMap} className="flex min-h-0 flex-1 flex-col">
+                    {map(false, "min-h-[320px] flex-1")}
+                  </section>
+                )}
+                {tabs && rail === "news" && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{news}</div>}
+              </div>
             </div>
-          </div>
 
-          <footer className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-4 text-meta text-ink-faint">
-            {ambient && (
-              <span>
-                <span aria-hidden className={cn("mr-1.5 inline-block size-1.5 rounded-full align-middle", answering ? "bg-live" : "bg-warn")} />
-                {fill(t.hud.status, { n: answering, m: 4 })}
-              </span>
-            )}
-            {ambient?.address && <span className="min-w-0 truncate">{ambient.address}</span>}
-            {timeZone && (
-              <span className="num">
-                {timeZone}
-                {clock?.zone && ` · ${clock.zone}`}
-              </span>
-            )}
-          </footer>
+            {/* The stamp at the foot of the page: how many sources answer, the address, the time zone. It
+                wipes in the first time it is scrolled to. */}
+            <Reveal as="footer" data-muted className="fr-foot hud-readout">
+              {ambient && (
+                <span>
+                  <span aria-hidden className={cn("mr-1.5 inline-block size-1.5 rounded-full align-middle", answering ? "bg-live" : "bg-warn")} />
+                  {fill(t.hud.status, { n: answering, m: 4 })}
+                </span>
+              )}
+              {ambient?.address && <span className="min-w-0 truncate">{ambient.address}</span>}
+              {timeZone && (
+                <span className="num">
+                  {timeZone}
+                  {clock?.zone && ` · ${clock.zone}`}
+                </span>
+              )}
+            </Reveal>
+          </div>
         </div>
 
         {/* ---- phones: the composer and the tab bar, above the on-screen keyboard (--kb) ---- */}
@@ -1211,7 +1269,11 @@ export default function Assistant() {
             ref={dock}
             inert={covered}
             hidden={mapFull}
-            className="pointer-events-none fixed inset-x-0 z-20 [@media(max-height:30rem)]:static bg-gradient-to-t from-bg via-bg/90 to-transparent pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] pt-6"
+            // Solid, with a hairline on top: the page never shows through the composer or the tabs, and a
+            // tap between them never lands on something hidden behind.
+            // lg:hidden: the server cannot know the screen, so its markup holds the dock; a wide screen
+            // must not paint it for the moment before the page wakes up and drops it.
+            className="fr-dock fixed inset-x-0 z-20 [@media(max-height:30rem)]:static lg:hidden pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]"
             style={{ bottom: "var(--kb, 0px)", paddingBottom: "var(--kb-pad, max(8px, env(safe-area-inset-bottom)))" }}
           >
             {composer("pointer-events-auto w-full pb-0")}
@@ -1240,15 +1302,15 @@ export default function Assistant() {
                   type="button"
                   onClick={id === "voice" && prefs.screenReader ? undefined : onClick}
                   onPointerDown={id === "map" ? () => void prefetchMap() : undefined}
+                  // The part of the page on screen carries the orange mark: the agent once it reaches the
+                  // middle of the screen, the overview until then.
+                  aria-current={(id === "agent" && atAgent) || (id === "overview" && !atAgent) || undefined}
                   aria-pressed={id === "voice" ? speechOn : undefined}
                   aria-disabled={(id === "voice" && prefs.screenReader) || undefined}
                   title={id === "voice" ? (prefs.screenReader ? t.voiceRepliesSr : speechOn ? t.voiceOn : t.voiceOff) : undefined}
-                  // String concatenation, not cn(): the class merger drops text-meta when a text colour follows it.
-                  className={
-                    "press flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-sm)] text-meta hover:text-ink " +
-                    (id === "voice" && speechOn ? "text-accent" : "text-ink-muted") +
-                    (id === "voice" && prefs.screenReader ? " opacity-60" : "")
-                  }
+                  // Mono, uppercase, and every colour from the button's own state (frame.css): orange for the
+                  // part on screen, full ink for spoken answers on, dimmed when the switch is not available.
+                  className="press fr-dock-tab"
                 >
                   <Icon aria-hidden className="size-5" />
                   <span className="max-w-full text-center leading-tight [overflow-wrap:anywhere]">{label}</span>
@@ -1277,7 +1339,7 @@ export default function Assistant() {
 
         {cameraAt && <CameraSheet lat={cameraAt.lat} lng={cameraAt.lng} lang={lang} onClose={closeCameras} />}
         <CitySheet open={cityTab !== null} onClose={closeCity} lang={lang} city={city} cityName={ambient?.place} now={now} tab={cityTab ?? undefined} />
-        <Sheet open={whereOpen && sheet === null} title={t.hud.whereTitle} closeLabel={t.hud.notNow} onClose={() => answerWhere(false)} onAnnounce={setSheetWord}>
+        <Sheet open={whereOpen && sheet === null} title={t.hud.whereTitle} index="008" closeLabel={t.hud.notNow} onClose={() => answerWhere(false)} onAnnounce={setSheetWord}>
           <WherePrompt
             t={t}
             onAllow={() =>
@@ -1294,7 +1356,7 @@ export default function Assistant() {
             onLater={() => answerWhere(false)}
           />
         </Sheet>
-        <Sheet open={sheet === "where"} title={v6.search} closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
+        <Sheet open={sheet === "where"} title={v6.search} index="008" closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
           <WherePrompt
             t={t}
             onAllow={() =>
@@ -1314,7 +1376,7 @@ export default function Assistant() {
             onLater={closeSheet}
           />
         </Sheet>
-        <Sheet open={sheet === "menu"} title={t.menu} closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
+        <Sheet open={sheet === "menu"} title={t.menu} index="009" closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
           <MenuBody
             t={t}
             onNewChat={
@@ -1331,9 +1393,15 @@ export default function Assistant() {
               void refreshBriefing();
             }}
             open={openSheet}
+            onTranslate={() => {
+              voice.stopHandsFree();
+              stopSpeech();
+              openSheet("translate");
+            }}
+            translateLabel={TRANSLATE_TEXT[lang].title}
           />
         </Sheet>
-        <Sheet open={sheet === "settings"} title={t.settings} closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
+        <Sheet open={sheet === "settings"} title={t.settings} index="010" closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
           <SettingsBody
             t={t}
             lang={lang}
@@ -1347,15 +1415,17 @@ export default function Assistant() {
               void speak(t.voiceSample, lang, v);
             }}
             chooseLang={chooseLang}
-            setShareLocation={(on) => void setShareLocation(on)}
+            // The promise is handed on: the lookup can take seconds, and the switch shows that it is working.
+            setShareLocation={(on) => setShareLocation(on)}
           />
         </Sheet>
-        <Sheet open={sheet === "connections"} title={t.connections} closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
+        <Sheet open={sheet === "connections"} title={t.connections} index="011" closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
           <ConnectionsBody t={t} webhooks={settings.webhooks ?? {}} update={update} />
         </Sheet>
-        <Sheet open={sheet === "memory"} title={t.memory} closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
+        <Sheet open={sheet === "memory"} title={t.memory} index="012" closeLabel={t.close} onClose={closeSheet} onAnnounce={setSheetWord}>
           <MemoryBody t={t} lang={lang} device={device} update={update} />
         </Sheet>
+        <TranslateSheet open={sheet === "translate"} lang={lang} voice={settings.voice ?? "jarvis"} muted={!speechOn} onClose={closeSheet} onAnnounce={setSheetWord} />
       </div>
     </MotionConfig>
   );

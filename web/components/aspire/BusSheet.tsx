@@ -48,8 +48,6 @@ interface BusSheetProps {
   showPlate?: boolean;
 }
 
-const hex = (c: string) => (/^#[0-9a-f]{3,8}$/i.test(c) ? c : "#7fe3ff");
-
 export function BusSheet({ bus, route, lang, feedDown = false, showPlate = true }: BusSheetProps) {
   const t = T[lang] ?? T.en;
   const [now, setNow] = useState(() => Date.now());
@@ -58,7 +56,7 @@ export function BusSheet({ bus, route, lang, feedDown = false, showPlate = true 
     return () => clearInterval(id);
   }, []);
   const stale = isStale(bus, now);
-  const row = "flex items-baseline justify-between gap-3 border-t border-[rgb(127_227_255/0.15)] py-2";
+  const row = "ms-card-row";
   const go = bus.speedKph != null && bus.speedKph >= 3; // moving; an unknown speed counts as standing
 
   return (
@@ -66,26 +64,25 @@ export function BusSheet({ bus, route, lang, feedDown = false, showPlate = true 
       <dl>
         {showPlate && (
           <div className={row}>
-            <dt className="text-ink-muted">{t.plate}</dt>
+            <dt data-muted className="hud-readout">{t.plate}</dt>
             <dd lang="mn" className="font-mono text-ink">{bus.name || bus.id}</dd>
           </div>
         )}
         {/* How fresh the position is comes first, so it is never scrolled out of view. */}
         <div className={row}>
-          <dt className="text-ink-muted">{t.updated}</dt>
+          <dt data-muted className="hud-readout">{t.updated}</dt>
           <dd className={stale ? "font-mono tabular-nums text-signal" : "font-mono tabular-nums"}>{age(bus.updatedAt, now, lang)}</dd>
         </div>
       </dl>
       {(stale || feedDown) && (
-        <p role="status" className="mb-2 rounded border border-signal/50 px-3 py-2 text-signal">{feedDown ? t.down : t.stale}</p>
+        <p role="status" className="mb-2 rounded-[var(--radius-sm)] border border-signal/50 px-3 py-2 text-signal">{feedDown ? t.down : t.stale}</p>
       )}
       <dl>
         <div className={row}>
-          <dt className="text-ink-muted">{t.route}</dt>
+          <dt data-muted className="hud-readout">{t.route}</dt>
           <dd className="text-right">
             {route ? (
               <span lang="mn" className="inline-flex items-center gap-2">
-                <span aria-hidden className="size-3 rounded-full" style={{ background: hex(route.color) }} />
                 <span className="font-mono text-accent">{route.short}</span>
                 {route.name !== route.short && <span>{route.name.startsWith(`${route.short} `) ? route.name.slice(route.short.length + 1) : route.name}</span>}
               </span>
@@ -95,13 +92,13 @@ export function BusSheet({ bus, route, lang, feedDown = false, showPlate = true 
           </dd>
         </div>
         <div className={row}>
-          <dt className="text-ink-muted">{t.speed}</dt>
+          <dt data-muted className="hud-readout">{t.speed}</dt>
           <dd className="font-mono tabular-nums">{bus.speedKph == null ? t.unknown : `${Math.round(bus.speedKph)} ${t.kmh}`}</dd>
         </div>
         {/* A standing bus has no direction of travel: the heading shows only while it moves. */}
         {go && (
           <div className={row}>
-            <dt className="text-ink-muted">{t.heading}</dt>
+            <dt data-muted className="hud-readout">{t.heading}</dt>
             <dd>{bus.heading == null ? t.unknown : <>{compass(bus.heading, lang)} <span className="font-mono tabular-nums text-ink-muted">{Math.round(bus.heading)}°</span></>}</dd>
           </div>
         )}

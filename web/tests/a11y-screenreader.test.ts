@@ -85,11 +85,17 @@ describe("Settings and Memory sheets", () => {
     expect(out).not.toMatch(/role="group" aria-label=/);
     const groups = [...out.matchAll(/role="group" aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
     expect(groups).toHaveLength(6);
+    // The accessible name of a heading: its text without the decorative mark before it (aria-hidden).
     const named = groups.map((ref) => {
-      const at = out.search(new RegExp(`<h[34][^>]* id="${ref.replace(/[^\w-]/g, "\\$&")}"`));
-      return at < 0 ? null : out.slice(out.indexOf(">", at) + 1, out.indexOf("<", at + 1));
+      const m = new RegExp(`<(h[34])[^>]* id="${ref.replace(/[^\w-]/g, "\\$&")}"[^>]*>(.*?)</\\1>`).exec(out);
+      return m ? m[2].replace(/<span aria-hidden="true"[^>]*>[^<]*<\/span>/g, "").replace(/<[^>]+>/g, "") : null;
     });
     expect(named).toEqual([UI.en.voice, UI.en.address, UI.en.textSize, UI.en.units, UI.en.language, UI.en.speakLang]);
+    // A section heading is the orange mark, hidden from screen readers, and then its name.
+    expect(out).toContain(`<span aria-hidden="true" class="hud-slash">//</span><span class="hud-label-text">${UI.en.voice}</span></h3>`);
+    // The position switch waits while the browser looks: nothing is busy before it is pressed.
+    expect(out).toMatch(/<button type="button" role="switch" aria-checked="false" class="hud-row ms-row text-body font-medium"><svg[^>]*lucide-locate-fixed/);
+    expect(out).toMatch(/role="switch" aria-checked="false"[^>]*>(?:(?!<\/button>).)*Use my location(?:(?!<\/button>).)*<span aria-hidden="true" class="ms-switch"><\/span><\/button>/);
     expect(out).toMatch(/role="switch" aria-checked="false"[^>]*>(?:(?!<\/button>).)*Screen reader mode/);
   });
 

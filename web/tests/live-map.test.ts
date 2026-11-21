@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { LiveMap, osmUrl, parseTransit } from "@/components/aspire/LiveMap";
+import { coordText, graphite, LiveMap, osmUrl, parseTransit } from "@/components/aspire/LiveMap";
 import { age, BusSheet, compass, isStale } from "@/components/aspire/BusSheet";
 import { LANGS } from "@/lib/lang";
 
@@ -61,18 +61,89 @@ describe("LiveMap", () => {
     expect(src).toContain('import("maplibre-gl")');
     expect(src).not.toMatch(/^import (?!type )[^"]*from "maplibre-gl"/m); // only `import type` statically
     expect(src).toContain("tiles.openfreemap.org/styles/fiord"); // legible streets ("dark" read as blank)
+    // The same tile host, recoloured as the style arrives (never a second style request, never another host).
+    expect(src).toMatch(/map\.setStyle\(STYLE_URL, \{\s*transformStyle:/);
+    expect(src.match(/https:\/\/[a-z.]*openfreemap\.org/g)?.every((u) => /^https:\/\/(tiles\.)?openfreemap\.org$/.test(u))).toBe(true);
     expect(src).toContain("position: \"absolute\", inset: 0"); // maplibre CSS would otherwise make the map 0 px tall
     expect(src).toContain("OpenStreetMap</a>");
   });
 
-  it("the 'you are here' pulse animates transform and opacity of a plain element, never a circle in the SVG", () => {
+  it("the 'you are here' radar ring animates transform and opacity of a plain element, never a circle in the SVG", () => {
     // A SMIL animation of the radius forced a layout on every frame for as long as the map was mounted;
     // a CSS animation of the circle still cost one on every frame the page drew (measured in Chrome).
     const src = readFileSync(fileURLToPath(new URL("../components/aspire/LiveMap.tsx", import.meta.url)), "utf8");
+    const css = readFileSync(fileURLToPath(new URL("../components/aspire/mapsheets.css", import.meta.url)), "utf8");
     expect(src).not.toContain("attributeName=");
-    expect(src).toContain("@keyframes aspire-here{from{transform:scale(.4);opacity:.55}to{transform:scale(1);opacity:0}}");
-    expect(src).toMatch(/<span style="[^"]*animation:aspire-here 2s linear infinite"><\/span>/);
+    expect(src).not.toMatch(/<animates/); // no SMIL tag in any marker
+    expect(src).toContain(`const ring = still ? "" : '<span class="ms-radar"></span>';`);
     expect(src).not.toMatch(/<circle[^>]*animation:/);
+    expect(src).not.toMatch(/<style>|@keyframes/); // the one animation lives in the stylesheet
+    // One slow ring: 4 s, transform and opacity only, unseen at rest, held still off screen and under a sheet.
+    expect(css).toContain("@keyframes ms-radar{from{transform:scale(.2);opacity:.8}to{transform:scale(1);opacity:0}}");
+    expect(css.match(/animation: ms-radar [^;]*;/g)).toEqual(["animation: ms-radar 4s linear infinite;"]);
+    expect(css).toMatch(/\.ms-radar \{[^}]*border-radius: 50%;\s*opacity: 0;\s*pointer-events: none;\s*\}/);
+    expect(css).toMatch(/\.ms-map\[data-seen="false"\] \.ms-radar,\s*:root\[data-sheet="open"\] \.ms-radar \{\s*animation-play-state: paused;\s*\}/);
+    expect(css).not.toMatch(/ms-radar[^{}]*\{[^}]*(width|height|top|left|margin)[^}]*\}\s*to/); // keyframes move nothing that lays out
+  });
+
+  it("recolours the provider's style to graphite and keeps its sources, filters and widths", () => {
+    // The shape of the OpenFreeMap style (OpenMapTiles layer names), cut down to one layer of each kind.
+    const style = {
+      version: 8 as const,
+      sources: { openmaptiles: { type: "vector" as const, url: "https://tiles.openfreemap.org/planet" } },
+      glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+      layers: [
+        { id: "background", type: "background" as const, paint: { "background-color": "#45516E" } },
+        { id: "water", type: "fill" as const, source: "openmaptiles", "source-layer": "water", paint: { "fill-color": "#38435C", "fill-opacity": 0.5 } },
+        { id: "park", type: "fill" as const, source: "openmaptiles", "source-layer": "park", paint: { "fill-color": "hsl(204,17%,35%)", "fill-opacity": 0.3 } },
+        { id: "building", type: "fill" as const, source: "openmaptiles", "source-layer": "building", paint: { "fill-color": "hsla(232,47%,18%,0.65)" } },
+        { id: "waterway", type: "line" as const, source: "openmaptiles", "source-layer": "waterway", paint: { "line-color": "hsl(232,23%,28%)" } },
+        { id: "highway_minor", type: "line" as const, source: "openmaptiles", "source-layer": "transportation", filter: ["==", ["get", "class"], "minor"] as ["==", ["get", string], string], paint: { "line-color": "hsl(224,22%,45%)", "line-width": 3 } },
+        { id: "highway_major_casing", type: "line" as const, source: "openmaptiles", "source-layer": "transportation", paint: { "line-color": "hsl(224,22%,45%)" } },
+        { id: "highway_major_inner", type: "line" as const, source: "openmaptiles", "source-layer": "transportation", paint: { "line-color": "#3C4357" } },
+        { id: "highway_path", type: "line" as const, source: "openmaptiles", "source-layer": "transportation", paint: { "line-color": "hsl(211,29%,38%)" } },
+        { id: "boundary_state", type: "line" as const, source: "openmaptiles", "source-layer": "boundary", paint: { "line-color": "hsla(195,47%,62%,0.26)" } },
+        { id: "highway_name_other", type: "symbol" as const, source: "openmaptiles", "source-layer": "transportation_name", layout: { "text-field": "{name}" }, paint: { "text-color": "hsl(223,31%,61%)", "text-halo-color": "hsl(232,9%,23%)" } },
+        { id: "place_city", type: "symbol" as const, source: "openmaptiles", "source-layer": "place", layout: { "text-field": "{name}" }, paint: { "text-color": "hsl(195,25%,76%)" } },
+      ],
+    };
+    const out = graphite(style);
+    const paint = (id: string) => (out.layers.find((l) => l.id === id) as { paint: Record<string, unknown> }).paint;
+    expect(paint("background")).toEqual({ "background-color": "#0d0d0d" }); // land
+    expect(paint("water")).toEqual({ "fill-color": "#050505" });
+    expect(paint("waterway")["line-color"]).toBe("#050505");
+    expect(paint("park")).toEqual({ "fill-color": "#111111", "fill-opacity": 0.3 });
+    expect(paint("building")["fill-color"]).toBe("#181818");
+    // Roads: off-white at a low alpha, main roads strongest, paths faintest; the width is the provider's.
+    expect(paint("highway_major_inner")["line-color"]).toBe("rgba(221,221,221,0.58)");
+    expect(paint("highway_minor")).toEqual({ "line-color": "rgba(221,221,221,0.3)", "line-width": 3 });
+    expect(paint("highway_path")["line-color"]).toBe("rgba(221,221,221,0.2)");
+    expect(paint("highway_major_casing")["line-color"]).toBe("#050505");
+    expect(paint("boundary_state")["line-color"]).toBe("rgba(221,221,221,0.3)");
+    // Labels: muted, on a black halo.
+    expect(paint("highway_name_other")).toMatchObject({ "text-color": "#8f8f8f", "text-halo-color": "#050505" });
+    expect(paint("place_city")).toMatchObject({ "text-color": "#a8a8a8", "text-halo-color": "#050505" });
+    // No colour of the provider's is left, and nothing but paint changed.
+    expect(JSON.stringify(out)).not.toMatch(/hsl|#45516E|#38435C|#3C4357/i);
+    expect(out.sources).toBe(style.sources);
+    expect(out.layers.map((l) => l.id)).toEqual(style.layers.map((l) => l.id));
+    expect((out.layers[5] as { filter?: unknown }).filter).toEqual(style.layers[5].filter);
+    expect(style.layers[0].paint["background-color"]).toBe("#45516E"); // the input is not changed
+  });
+
+  it("writes the centre as a fixed-width mono line", () => {
+    expect(coordText(49.03331, 104.08329, 15)).toBe("49.0333°N 104.0833°E Z15.0");
+    expect(coordText(-33.8688, -70.6693, 12.34)).toBe("33.8688°S 70.6693°W Z12.3");
+  });
+
+  it("a typed city is its centre, not the person: wider view, no 'you are here' mark, no distances", () => {
+    const src = readFileSync(fileURLToPath(new URL("../components/aspire/LiveMap.tsx", import.meta.url)), "utf8");
+    expect(src).toContain('const precise = locatedBy == null || locatedBy === "device";');
+    expect(src).toContain("const me = gps ?? (precise ? center : null);");
+    expect(src).toContain("const zoomFor = precise ? ZOOM_PERSON : ZOOM_PLACE;");
+    expect(src).toMatch(/const ZOOM_PERSON = 15;\s*const ZOOM_PLACE = 12;/);
+    expect(src).toMatch(/useMarkers\(gm, \(ml\) => \{\s*if \(!me\) return \[\];/);
+    expect(src).toContain("{me && <span");
   });
 
   it("links the fallback to OpenStreetMap at the person's position", () => {

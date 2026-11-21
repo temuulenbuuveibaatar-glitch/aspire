@@ -5,6 +5,13 @@
 // sources, send-for-me, map, code, form and cameras cards, the thinking row, follow-the-stream scrolling with a
 // "Jump to latest" pill, the reminder banner, and one sr-only live region for the newest reply.
 // All state that matters (messages, phase, audio) lives in the shell; this file only renders.
+//
+// The thread reads like a console: what the person asked is a hairline box at the right, written as
+// it was entered at the prompt; an answer is an open block under a rule and a mono label line (its
+// number and the time it arrived), and the tools it used are a checklist. A message that arrives makes
+// one entrance: the rule draws, an orange bar uncovers the label line while it settles out of
+// scrambled glyphs, the check marks draw in. The words of an answer are never animated: they are in
+// the page, whole and readable, from the first frame.
 
 import {
   ArrowDown,
@@ -34,7 +41,6 @@ import {
   ListChecks,
   ListPlus,
   ListX,
-  LoaderCircle,
   Mail,
   MapPin,
   Music,
@@ -54,8 +60,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { ActionCard, isCard } from "@/components/aspire/ActionCard";
 import { BriefingCard } from "@/components/aspire/BriefingCard";
@@ -63,6 +69,7 @@ import { CAMERA_TEXT } from "@/components/aspire/CameraSheet";
 import { MediaCard } from "@/components/aspire/MediaCard";
 import { OpenAppCard } from "@/components/aspire/OpenAppCard";
 import { TaskCard } from "@/components/aspire/TaskCard";
+import { stillNow, TickStrip } from "@/components/v6/hud";
 import { detectTextLanguage, HTML_LANG, type Lang, speechLang } from "@/lib/lang";
 import type { Headline } from "@/lib/news";
 import type { CameraAction, ClientAction, MediaAction, OpenAppAction, Reminder, TaskAction, Title } from "@/lib/tools/types";
@@ -380,6 +387,33 @@ const EXIT = { duration: 0.23 } as const;
 const FADE = { duration: 0.15 } as const;
 const NEAR_BOTTOM_PX = 80;
 
+// Effects that must run before the first paint use a layout effect; the server has none to run.
+const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+/** The instrument curve (the --ease-quart token), for the Web Animations API. */
+const EASE = "cubic-bezier(0.25, 1, 0.5, 1)";
+
+/** One run of a Web Animation that ends on the element's resting state. Nothing when motion is off. */
+function play(el: Element | null | undefined, frames: Keyframe[], options: KeyframeAnimationOptions): void {
+  if (!el || typeof el.animate !== "function" || stillNow()) return;
+  el.animate(frames, { easing: EASE, fill: "backwards", ...options });
+}
+
+const DRAW_RULE: Keyframe[] = [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }];
+const DRAW_MARK: Keyframe[] = [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }];
+const WIPE_FROM_RIGHT: Keyframe[] = [{ clipPath: "inset(0 0 0 100%)" }, { clipPath: "inset(0 0 0 0)" }];
+const RISE: Keyframe[] = [
+  { opacity: 0, transform: "translateX(-6px)" },
+  { opacity: 1, transform: "translateX(0)" },
+];
+const OPEN_LINE: Keyframe[] = [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }];
+const BAR_AWAY: Keyframe[] = [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }];
+
+/** The device's clock as HH:MM:SS, for the label line of a reply that has just arrived. */
+function clockNow(): string {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
 /* ---------------------------------------------------------------------------------------- */
 /* Component                                                                                */
 /* ---------------------------------------------------------------------------------------- */
@@ -411,6 +445,8 @@ export function MessageList({
   const reduced = reducedMotion ?? !!osReduced;
   const t = uiFor(lang);
   const s = textFor(lang);
+  // Messages that were already there when the thread first rendered make no entrance.
+  const [initial] = useState(() => new Set(messages.map((m) => m.id)));
 
   // ---- follow the stream ---------------------------------------------------------------
   // The sentinel carries a scroll-margin-bottom equal to the fixed composer's clearance, so
@@ -551,16 +587,23 @@ export function MessageList({
   const transition = reduced ? FADE : SPRING;
 
   // One pass: the newest assistant reply, and for each reply the question that preceded it.
-  const { lastReply, questions } = useMemo(() => {
+  // And each reply's number in the conversation, printed above it.
+  const { lastReply, questions, ordinals } = useMemo(() => {
     const qs: (ChatMessage | undefined)[] = [];
+    const ns: number[] = [];
     let q: ChatMessage | undefined;
     let reply: ChatMessage | undefined;
+    let n = 0;
     for (const m of messages) {
       qs.push(q);
       if (m.role === "user") q = m;
-      else reply = m;
+      else {
+        reply = m;
+        n++;
+      }
+      ns.push(n);
     }
-    return { lastReply: reply, questions: qs };
+    return { lastReply: reply, questions: qs, ordinals: ns };
   }, [messages]);
 
   return (
@@ -587,7 +630,7 @@ export function MessageList({
       )}
 
       {/* ---- conversation (no aria-live here; the reply region below announces) ---- */}
-      <ol ref={list} className="mt-2 flex flex-col gap-4">
+      <ol ref={list} className="ag-thread">
         <AnimatePresence initial={false}>
           {messages.map((m, index) => (
             <motion.li
@@ -598,21 +641,18 @@ export function MessageList({
               animate={shown}
               exit={{ opacity: 0, transition: reduced ? FADE : EXIT }}
               transition={transition}
-              className={cn("flex flex-col gap-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", m.role === "user" ? "items-end" : "items-stretch")}
+              className={cn("ag-item outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", m.role === "user" ? "items-end" : "items-stretch")}
             >
               {m.role === "user" ? (
-                <p className="max-w-[85%] rounded-lg rounded-br-[6px] border border-line bg-panel-2 px-4 py-3 text-body whitespace-pre-line text-ink [overflow-wrap:anywhere]">
-                  {/* In the message's language, like the li around it (WCAG 3.1.2). */}
-                  <span className="sr-only">{textFor(m.lang).you}: </span>
-                  {clean(m.text)}
-                </p>
+                <UserMessage m={m} fresh={!initial.has(m.id)} />
               ) : (
                 <AssistantMessage
                   m={m}
                   t={uiFor(m.lang)}
                   s={textFor(m.lang)}
                   busy={busy}
-                  reduced={reduced}
+                  fresh={!initial.has(m.id)}
+                  ordinal={ordinals[index] ?? 0}
                   webhooks={webhooks}
                   question={questions[index]}
                   onReplay={onReplay}
@@ -637,21 +677,14 @@ export function MessageList({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: reduced ? FADE : EXIT }}
             transition={reduced ? FADE : SPRING}
-            className="panel relative mt-4 overflow-hidden px-5 py-4"
+            className="ag-thinking"
           >
-            <span aria-hidden className="absolute inset-x-0 top-0 h-px overflow-hidden">
-              {reduced ? (
-                <span className="block h-px w-2/5 bg-accent opacity-60" />
-              ) : (
-                <motion.span
-                  className="block h-px w-2/5 bg-accent"
-                  initial={{ x: "-100%" }}
-                  animate={{ x: "250%" }}
-                  transition={{ duration: 1.8, ease: "linear", repeat: Infinity }}
-                />
-              )}
+            {/* One dash crossing the top edge: a transform the stylesheet runs, and holds still when motion is off. */}
+            <span aria-hidden className="ag-sweep">
+              <i />
             </span>
-            <p className="text-body text-ink-muted">{s.oneMoment[address === "" ? "none" : (address ?? "mr")]}</p>
+            <p className="text-body">{s.oneMoment[address === "" ? "none" : (address ?? "mr")]}</p>
+            <Running />
           </motion.div>
         )}
       </AnimatePresence>
@@ -689,9 +722,9 @@ export function MessageList({
               animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
               exit={{ opacity: 0, transition: reduced ? FADE : EXIT }}
               transition={reduced ? FADE : SPRING}
-              className="press panel pointer-events-auto inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-body font-medium text-ink hover:bg-panel-3"
+              className="hud-btn ag-jump"
             >
-              <ArrowDown className="size-5 shrink-0 text-accent" aria-hidden />
+              <ArrowDown className="size-4 shrink-0" aria-hidden />
               {s.jumpLatest}
             </motion.button>
           </div>
@@ -715,7 +748,7 @@ export function MessageList({
               animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
               exit={{ opacity: 0, transition: reduced ? FADE : EXIT }}
               transition={reduced ? FADE : SPRING}
-              className="panel pointer-events-auto flex w-full max-w-[560px] items-center gap-3 border-signal py-2 pr-2 pl-4"
+              className="ag-alarm"
             >
               <Bell className="size-6 shrink-0 text-signal" aria-hidden />
               <p className="flex-1 text-body font-medium text-ink [overflow-wrap:anywhere]">{clean(alarm.text)}</p>
@@ -725,7 +758,8 @@ export function MessageList({
                   onClick={onDismissAlarm}
                   aria-label={t.close}
                   title={t.close}
-                  className="press grid size-12 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-panel-3 hover:text-ink"
+                  data-square
+                  className="hud-btn shrink-0"
                 >
                   <X className="size-5" aria-hidden />
                 </button>
@@ -743,24 +777,41 @@ export function MessageList({
 export default MessageList;
 
 /* ---------------------------------------------------------------------------------------- */
+/* The person's message                                                                     */
+/* ---------------------------------------------------------------------------------------- */
+
+function UserMessage({ m, fresh }: { m: ChatMessage; fresh: boolean }) {
+  const box = useRef<HTMLParagraphElement>(null);
+  // A question that was just sent wipes in from the right, the side it was written on.
+  useBeforePaint(() => {
+    if (fresh) play(box.current, WIPE_FROM_RIGHT, { duration: 360 });
+  }, [fresh]);
+  return (
+    <p ref={box} className="ag-you">
+      {/* In the message's language, like the li around it (WCAG 3.1.2). */}
+      <span className="sr-only">{textFor(m.lang).you}: </span>
+      <span aria-hidden className="ag-mark">
+        &gt;
+      </span>
+      {clean(m.text)}
+    </p>
+  );
+}
+
+/* ---------------------------------------------------------------------------------------- */
 /* Assistant message                                                                        */
 /* ---------------------------------------------------------------------------------------- */
 
 type T = (typeof UI)["en"];
 type S = (typeof TEXT)["en"];
 
-// aria-disabled, not disabled: a natively disabled button drops keyboard focus to <body> the moment
-// playback starts, so the person would lose their place in the thread.
-const actionBase =
-  "press shrink-0 place-items-center rounded-full text-ink-muted hover:bg-panel-3 hover:text-ink aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent";
-const actionBtn = `${actionBase} grid size-12`;
-
 function AssistantMessage({
   m,
   t,
   s,
   busy,
-  reduced,
+  fresh,
+  ordinal,
   webhooks,
   question,
   onReplay,
@@ -773,7 +824,10 @@ function AssistantMessage({
   t: T;
   s: S;
   busy: boolean;
-  reduced: boolean;
+  /** The reply arrived while the thread was open: it makes its entrance. */
+  fresh: boolean;
+  /** Its number among the replies, from 1. */
+  ordinal: number;
   webhooks: { discord?: string; slack?: string };
   question: ChatMessage | undefined;
   onReplay?: (m: ChatMessage) => void;
@@ -790,10 +844,44 @@ function AssistantMessage({
   const cams = onCameras ? (m.cards ?? []).filter((c): c is CameraAction => c.type === "cameras" && Number.isFinite(c.lat) && Number.isFinite(c.lng)) : [];
   const canRetry = !!onRetry && !!question;
 
+  const root = useRef<HTMLDivElement>(null);
+  // A reply that arrives while the thread is open is stamped with the moment it arrived: a real
+  // reading of this device's clock, taken once. A reply that was already there has no such moment.
+  const [arrived] = useState(() => (fresh ? clockNow() : ""));
+  // The time alone (the panels own the three-digit numbers); a reply with no such moment gets its
+  // letter in the thread (A., B., ...). Printed plain: a clock time never shows scrambled letters.
+  const stamp = arrived || `${String.fromCharCode(65 + (Math.max(1, ordinal) - 1) % 26)}.`;
+  // The entrance of a reply that just arrived, once: its rule draws across, an orange bar uncovers
+  // the label line and pulls back, the checklist rows step in 40 ms apart and each mark draws
+  // itself. Every run ends on the resting state, and none of them touches the answer's words.
+  useBeforePaint(() => {
+    const el = root.current;
+    if (!fresh || !el) return;
+    play(el.querySelector(".ag-reply-rule"), DRAW_RULE, { duration: 520 });
+    play(el.querySelector(".ag-stamp"), OPEN_LINE, { duration: 180 });
+    play(el.querySelector(".ag-stamp-bar"), BAR_AWAY, { duration: 180, delay: 90 });
+    el.querySelectorAll(".ag-tool").forEach((row, i) => {
+      play(row, RISE, { duration: 320, delay: 160 + i * 40 });
+      play(row.querySelector(".ag-check > path"), DRAW_MARK, { duration: 300, delay: 300 + i * 60 });
+    });
+    play(el.querySelector(".ag-actions"), [{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 160 });
+  }, [fresh]);
+
   return (
-    <div className="flex w-full flex-col gap-3">
-      <div className={cn("panel p-5", m.error && "border-danger/60")}>
+    <div ref={root} className="flex w-full flex-col gap-3">
+      <div className="ag-reply" data-error={m.error || undefined}>
+        <span aria-hidden className="ag-reply-rule" />
         <span className="sr-only">Aspire: </span>
+        <div className="ag-reply-head">
+          {/* Decoration: the speaker is named for a screen reader just above. A new answer is a new
+              line, so it settles in once; one that was already there is simply printed. */}
+          <span aria-hidden className="hud-label ag-stamp">
+            <span className="hud-slash">{"//"}</span>
+            <span className="hud-index num">{stamp}</span>
+            <span className="ag-stamp-bar" />
+          </span>
+          {m.interrupted && !m.error && <span className="hud-tag">{s.interrupted}</span>}
+        </div>
 
         {m.error ? (
           <p className="flex max-w-[65ch] items-start gap-3 text-reply text-danger">
@@ -801,27 +889,19 @@ function AssistantMessage({
             <span className="[overflow-wrap:anywhere]">{text}</span>
           </p>
         ) : (
-          <>
-            {m.interrupted && (
-              <p className="mb-1 text-label font-medium tracking-[0.08em] text-ink-faint uppercase">{s.interrupted}</p>
-            )}
-            {!!text && (
-              <p
-                // Interpreter mode: a Chinese reply to a Mongolian question is read with a Chinese voice.
-                lang={htmlLang(speechLang(text, m.lang))}
-                className={cn(
-                  "max-w-[65ch] text-reply whitespace-pre-line [overflow-wrap:anywhere]",
-                  m.interrupted ? "text-ink-muted" : "text-ink",
-                )}
-              >
-                {text}
-              </p>
-            )}
-          </>
+          !!text && (
+            <p
+              // Interpreter mode: a Chinese reply to a Mongolian question is read with a Chinese voice.
+              lang={htmlLang(speechLang(text, m.lang))}
+              className={cn("max-w-[65ch] text-reply whitespace-pre-line [overflow-wrap:anywhere]", m.interrupted ? "text-ink-muted" : "text-ink")}
+            >
+              {text}
+            </p>
+          )
         )}
 
         {/* After the answer, on one wrapping line: the answer itself is what must be on screen first. */}
-        {!!m.steps?.length && <ToolLedger steps={m.steps} lang={m.lang} s={s} reduced={reduced} />}
+        {!!m.steps?.length && <ToolLedger steps={m.steps} lang={m.lang} s={s} />}
 
         {m.error ? (
           canRetry && (
@@ -831,15 +911,17 @@ function AssistantMessage({
                 if (!busy && question) onRetry?.(question, m);
               }}
               aria-disabled={busy || undefined}
-              className="press mt-4 inline-flex min-h-14 items-center justify-center gap-2 rounded-md bg-accent px-6 text-body font-semibold text-on-accent aria-disabled:cursor-default aria-disabled:opacity-50"
+              className="hud-btn ag-wide self-start"
             >
-              <RotateCw className="size-5" aria-hidden />
+              <RotateCw className="size-4" aria-hidden />
               {t.retry}
             </button>
           )
         ) : (
-          <div className="mt-3 -mb-2 -ml-3 flex flex-wrap items-center gap-2">
+          <div className="ag-actions">
             {onReplay && (
+              // aria-disabled, not disabled: a natively disabled button drops keyboard focus to <body> the
+              // moment playback starts, so the person would lose their place in the thread.
               <button
                 type="button"
                 onClick={() => {
@@ -848,7 +930,8 @@ function AssistantMessage({
                 aria-disabled={busy || undefined}
                 aria-label={t.repeat}
                 title={t.repeat}
-                className={actionBtn}
+                data-square
+                className="hud-btn"
               >
                 <Volume2 className="size-5" aria-hidden />
               </button>
@@ -863,7 +946,8 @@ function AssistantMessage({
                 aria-disabled={busy || undefined}
                 aria-label={t.retry}
                 title={t.retry}
-                className={actionBtn}
+                data-square
+                className="hud-btn"
               >
                 <RotateCw className="size-5" aria-hidden />
               </button>
@@ -887,8 +971,8 @@ function AssistantMessage({
       ))}
 
       {cams.map((c, i) => (
-        <button key={`c${i}`} type="button" onClick={() => onCameras?.(c)} className="press panel flex min-h-14 items-center gap-3 rounded-lg px-5 text-left text-body text-ink">
-          <Video aria-hidden className="size-5 shrink-0 text-accent" />
+        <button key={`c${i}`} type="button" onClick={() => onCameras?.(c)} className="hud-btn ag-wide w-full">
+          <Video aria-hidden className="size-5" />
           {(CAMERA_TEXT[m.lang] ?? CAMERA_TEXT.en).title}
         </button>
       ))}
@@ -911,30 +995,58 @@ function AssistantMessage({
   );
 }
 
-/* ---- tool ledger (spec 10.1): icon, label, status icon plus an sr-only status word ---- */
+/* ---- tool ledger (spec 10.1): a checklist. Each row is a box, the tool's name, and an sr-only status word ---- */
 
-function ToolLedger({ steps, lang, s, reduced }: { steps: ChatStep[]; lang: Lang; s: S; reduced: boolean }) {
+/**
+ * The tick strip filling while something runs. There is no real measure to show, so it closes on
+ * the end without ever reaching it; with motion off it rests half full.
+ */
+function Running({ className }: { className?: string }) {
+  const progress = useMotionValue(0);
+  useEffect(() => {
+    if (stillNow()) {
+      progress.set(0.5);
+      return;
+    }
+    const run = animate(progress, 0.94, { duration: 9, ease: [0.16, 1, 0.3, 1] });
+    return () => run.stop();
+  }, [progress]);
+  return <TickStrip progress={progress} className={className} />;
+}
+
+function ToolLedger({ steps, lang, s }: { steps: ChatStep[]; lang: Lang; s: S }) {
   return (
-    <ul aria-label={s.steps} className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-2">
-      {steps.map((step, i) => {
-        const Icon = toolIcon(step.tool);
-        const label = TOOL_TEXT[step.tool]?.[lang] ?? (clean(step.label) || step.tool);
-        return (
-          <li key={`${step.tool}-${i}`} className="flex min-h-7 items-center gap-2 text-small text-ink-muted">
-            <Icon className="size-5 shrink-0 text-ink-faint" aria-hidden />
-            <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
-            {step.pending ? (
-              <LoaderCircle className={cn("size-4 shrink-0 text-ink-muted", !reduced && "animate-spin motion-reduce:animate-none")} aria-hidden />
-            ) : step.ok ? (
-              <Check className="size-4 shrink-0 text-success" aria-hidden />
-            ) : (
-              <X className="size-4 shrink-0 text-danger" aria-hidden />
-            )}
-            <span className="sr-only">{step.pending ? s.stepWorking : step.ok ? s.stepDone : s.stepFailed}</span>
-          </li>
-        );
-      })}
+    <ul aria-label={s.steps} className="ag-tools">
+      {steps.map((step, i) => (
+        <ToolRow key={`${step.tool}-${i}`} step={step} label={TOOL_TEXT[step.tool]?.[lang] ?? (clean(step.label) || step.tool)} s={s} />
+      ))}
     </ul>
+  );
+}
+
+function ToolRow({ step, label, s }: { step: ChatStep; label: string; s: S }) {
+  const mark = useRef<SVGSVGElement>(null);
+  const pending = !!step.pending;
+  const was = useRef(pending);
+  // A tool that was running and has just finished: its mark draws in.
+  useEffect(() => {
+    const before = was.current;
+    was.current = pending;
+    if (before && !pending) play(mark.current?.querySelector("path"), DRAW_MARK, { duration: 300 });
+  }, [pending]);
+  const state = pending ? "working" : step.ok ? "done" : "failed";
+  return (
+    <li className="ag-tool" data-state={state}>
+      <svg ref={mark} aria-hidden focusable="false" viewBox="0 0 16 16" fill="none" className="ag-check">
+        <rect x="0.5" y="0.5" width="15" height="15" />
+        {/* A path of length one: its dash offset is the share still to draw. */}
+        {state === "done" && <path d="M4 8.5l3 3 5-6.5" pathLength={1} />}
+        {state === "failed" && <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" pathLength={1} />}
+      </svg>
+      <span className="ag-tool-name">{label}</span>
+      {pending && <Running className="ag-running" />}
+      <span className="sr-only">{pending ? s.stepWorking : step.ok ? s.stepDone : s.stepFailed}</span>
+    </li>
   );
 }
 
@@ -961,12 +1073,14 @@ function CopyButton({ m, text, s, onCopy }: { m: ChatMessage; text: string; s: S
       }}
       aria-label={copied ? s.copied : s.copy}
       title={copied ? s.copied : s.copy}
-      className={copied ? `${actionBase} inline-flex h-12 min-w-12 items-center gap-2 px-3 text-success` : actionBtn}
+      data-square={copied ? undefined : true}
+      data-copied={copied || undefined}
+      className="hud-btn"
     >
       {copied ? (
         <>
           <Check className="size-5" aria-hidden />
-          <span className="text-small font-medium">{s.copied}</span>
+          <span>{s.copied}</span>
         </>
       ) : (
         <Copy className="size-5" aria-hidden />
@@ -975,16 +1089,16 @@ function CopyButton({ m, text, s, onCopy }: { m: ChatMessage; text: string; s: S
   );
 }
 
-/* ---- sources: collapsed by default (as in v2), 48px tap rows, accent-2 underlined links ---- */
+/* ---- sources: collapsed by default (as in v2), 44px tap rows, underlined links ---- */
 
 function Sources({ sources, t, s }: { sources: ChatSource[]; t: T; s: S }) {
   return (
-    <details className="group mt-3 border-t border-line pt-1">
-      <summary className="press -mx-2 flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-small font-medium text-ink-muted select-none hover:text-ink [&::-webkit-details-marker]:hidden">
-        <ChevronDown className="size-5 shrink-0 transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+    <details className="ag-cites">
+      <summary className="hud-readout">
+        <ChevronDown className="size-4" aria-hidden />
         {t.sources} ({sources.length})
       </summary>
-      <ul className="mt-1 flex flex-wrap gap-2">
+      <ul className="ag-cite-list">
         {sources.map((src, i) => {
           const href = safeHref(src?.url);
           const name = clean(src?.title) || (href ? hostOf(href) : clean(String(src?.url ?? "")));
@@ -992,19 +1106,14 @@ function Sources({ sources, t, s }: { sources: ChatSource[]; t: T; s: S }) {
           return (
             <li key={`${src.url}-${i}`} className="max-w-full">
               {href ? (
-                <a
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="press inline-flex min-h-12 max-w-full items-center gap-2 rounded-md bg-panel-2 px-3 text-small text-accent-2 underline underline-offset-4 hover:bg-panel-3"
-                >
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
-                  <ExternalLink className="size-4 shrink-0" aria-hidden />
+                <a href={href} target="_blank" rel="noopener noreferrer" className="ag-cite">
+                  <span>{name}</span>
+                  <ExternalLink className="size-4" aria-hidden />
                   <span className="sr-only">({s.newTab})</span>
                 </a>
               ) : (
-                <span className="inline-flex min-h-12 max-w-full items-center rounded-md px-3 text-small text-ink-muted [overflow-wrap:anywhere]">
-                  {name}
+                <span className="ag-cite">
+                  <span>{name}</span>
                 </span>
               )}
             </li>

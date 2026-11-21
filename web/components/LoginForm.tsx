@@ -2,22 +2,27 @@
 
 import { SignIn, useClerk } from "@clerk/nextjs";
 import { Clock } from "lucide-react";
-import { MotionConfig, motion } from "motion/react";
+import { MotionConfig } from "motion/react";
 import Link from "next/link";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore, type CSSProperties } from "react";
 import { useCalm } from "@/lib/display-prefs";
 import { Sky } from "@/components/aspire/Sky";
 import { VoiceOrb } from "@/components/ui/voice-orb";
+import { Brackets } from "@/components/v6/hud";
+import "@/components/aspire/mapsheets.css";
 import { HTML_LANG, type Lang } from "@/lib/lang";
 import { UI } from "@/lib/ui-text";
 
-// Sign-in (spec section 16). A calm, location-free sky behind everything (clear, no particles,
-// day or night from the device clock), the orb in its 24h clock ring, the wordmark, then
-// Clerk's <SignIn> themed to the v3 tokens. Hash routing keeps every step on /login?next=...,
-// so `next` and the `expired` notice survive the email-code step and the return from Google/Apple.
+// Sign-in. A calm, location-free sky behind everything (clear, no particles, day or night from the
+// device clock). On top, the same instrument as the app: a fixed bar with the device's own clock and
+// the legal links, a hairline plate with the orb in its 24h clock ring, the wordmark as large as the
+// plate allows and the tagline, and beside it Clerk's <SignIn> in the app's colours. Hash routing
+// keeps every step on /login?next=..., so `next` and the `expired` notice survive the email-code step
+// and the return from Google/Apple.
 //
-// Every piece of text sits on a `.panel` (spec 2.2: "Gradients never sit directly under text"),
-// because a clear day or golden-hour sky is far too light for ink text on its own.
+// Every piece of text sits on a solid surface (the bar, a plate, Clerk's card), never on the sky: a
+// clear day sky is far too light for ink text on its own. The bar carries no wordmark, so the name is
+// on the screen once.
 
 type LoginText = { tagline: string; title: string; notice: string; privacy: string; terms: string; legal: string };
 
@@ -85,7 +90,7 @@ function clerkLocalization(l: Lang) {
 type UpdatableClerk = { __internal_updateProps?: (props: { options: { localization: unknown } }) => unknown };
 
 // ---- Clerk theme (spec 16) ----
-// Colours are literal v3 tokens: Clerk needs real colours, not CSS variables.
+// Colours are literal tokens: Clerk needs real colours, not CSS variables.
 // Sizes are style objects, not utility classes: Clerk's own styles are unlayered and would beat
 // Tailwind utilities (no cssLayerName is configured), but element style objects always win.
 
@@ -110,7 +115,7 @@ const CLERK_APPEARANCE = {
     colorDanger: "#ff6b6b",
     colorSuccess: "#5BE3A4",
     colorWarning: "#f5c542",
-    borderRadius: "16px",
+    borderRadius: "2px",
     fontSize: "1.125rem",
   },
   elements: {
@@ -118,11 +123,11 @@ const CLERK_APPEARANCE = {
     cardBox: {
       width: "100%",
       maxWidth: "100%",
-      borderRadius: "22px",
-      borderColor: "rgb(242 246 252 / 0.14)",
-      boxShadow: "inset 0 1px 0 rgb(242 246 252 / 0.08), 0 16px 40px -16px rgb(2 6 16 / 0.65)",
+      borderRadius: "2px",
+      border: "1px solid rgb(221 221 221 / 0.26)",
+      boxShadow: "none",
     },
-    card: "panel",
+    card: { backgroundColor: "#0d0d0d", borderRadius: "2px", boxShadow: "none" },
     socialButtonsBlockButton: TAP,
     socialButtonsIconButton: { ...TAP, minWidth: "3rem" },
     formButtonPrimary: TAP,
@@ -225,12 +230,8 @@ function HaloClock({ minutes }: { minutes: number | null }) {
   );
 }
 
-const SPRING = { type: "spring", bounce: 0, duration: 0.35 } as const;
-const rise = (delay: number) => ({
-  initial: { opacity: 0, y: 8 },
-  animate: { opacity: 1, y: 0 },
-  transition: { ...SPRING, delay },
-});
+/** The place of a part in the entrance: parts wipe in one after another (mapsheets.css, .ms-in). */
+const order = (i: number) => ({ "--ms-i": i }) as CSSProperties;
 
 export default function LoginForm({
   next,
@@ -246,6 +247,9 @@ export default function LoginForm({
   const minutes = useDeviceMinutes();
   const calm = useCalm();
   const hour = minutes == null ? null : Math.floor(minutes / 60);
+  // The device's own time and date, known only in the browser: the bar shows them once they are.
+  const clock = minutes == null ? null : `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  const date = minutes == null ? null : new Date().toLocaleDateString(HTML_LANG[lang] ?? "en", { weekday: "short", day: "numeric", month: "short" });
   const clerk = useClerk();
 
   // The root layout renders <html lang="en">; announce the title and any Clerk portal content
@@ -266,8 +270,8 @@ export default function LoginForm({
   }, [clerk, clerk.loaded, lang]);
 
   return (
-    // "user": transforms are dropped under prefers-reduced-motion and only the fade stays.
-    // Calm mode drops them as well.
+    // For the orb: its motion follows the person's reduced-motion setting, and Calm mode stills it too.
+    // The page's own entrance is CSS (mapsheets.css) and is not played under either.
     <MotionConfig reducedMotion={calm ? "always" : "user"}>
       {/* Rendered after hydration only, so a day sky never flashes at night. isDay spans 05-20 so the
           spec 5.1 fallback phases (dawn 5-6, golden 7 and 17-18, dusk 19-20) are all reachable. */}
@@ -277,63 +281,67 @@ export default function LoginForm({
         </div>
       )}
 
-      <main
-        lang={HTML_LANG[lang]}
-        className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-4 py-10"
-      >
-        {/* Decorative: the wordmark below names the app. The dark lens keeps the ring and the
-            accent marker at 3:1 or better on a bright day sky. */}
-        <motion.div {...rise(0)} aria-hidden className="relative shrink-0" style={{ width: HALO, height: HALO }}>
-          <div className="panel absolute inset-0 rounded-full" />
-          <VoiceOrb size={ORB} state="idle" halo className="absolute inset-0 text-accent" />
-          <HaloClock minutes={minutes} />
-        </motion.div>
-
-        <motion.div {...rise(0.05)} className="panel mt-4 flex w-full flex-col items-center px-6 py-5 text-center">
-          <h1 lang="en" className="font-display pl-[0.28em] text-[1.75rem] leading-none font-bold tracking-[0.28em] text-ink uppercase">
-            Aspire
-          </h1>
-          <p className="mt-3 text-lead text-balance text-ink-muted">{t.tagline}</p>
-        </motion.div>
-
-        {expired && (
-          <motion.p
-            {...rise(0.1)}
-            role="status"
-            className="panel mt-4 flex w-full items-start gap-3 px-4 py-3 text-body text-ink"
-          >
-            <Clock className="mt-1 size-5 shrink-0 text-signal" aria-hidden />
-            <span>{t.notice}</span>
-          </motion.p>
-        )}
-
-        <motion.section {...rise(0.15)} aria-label={t.title} className="mt-4 flex w-full justify-center">
-          <SignIn
-            routing="hash"
-            withSignUp
-            forceRedirectUrl={next}
-            fallbackRedirectUrl={next}
-            signUpForceRedirectUrl={next}
-            signUpFallbackRedirectUrl={next}
-            appearance={CLERK_APPEARANCE}
-          />
-        </motion.section>
-
-        <nav aria-label={t.legal} className="panel mt-4 flex items-center gap-2 rounded-full px-2 text-small text-ink-muted">
-          <Link
-            href="/privacy"
-            className="inline-flex min-h-12 items-center rounded-full px-4 underline underline-offset-4 hover:text-ink"
-          >
+      <header lang={HTML_LANG[lang]} className="ms-bar">
+        <p className="hud-readout flex min-w-0 items-center gap-2">
+          <span aria-hidden className="hud-slash">
+            {"//"}
+          </span>
+          {clock && <time>{clock}</time>}
+          {date && (
+            <span data-muted className="hud-readout hidden sm:inline">
+              · {date}
+            </span>
+          )}
+        </p>
+        <nav aria-label={t.legal} className="flex shrink-0 items-center gap-4">
+          <Link href="/privacy" data-muted className="hud-readout hud-rule inline-flex min-h-12 items-center hover:text-ink">
             {t.privacy}
           </Link>
-          <span aria-hidden>·</span>
-          <Link
-            href="/terms"
-            className="inline-flex min-h-12 items-center rounded-full px-4 underline underline-offset-4 hover:text-ink"
-          >
+          <Link href="/terms" data-muted className="hud-readout hud-rule inline-flex min-h-12 items-center hover:text-ink">
             {t.terms}
           </Link>
         </nav>
+      </header>
+
+      <main
+        lang={HTML_LANG[lang]}
+        className="relative z-10 mx-auto grid min-h-dvh w-full max-w-6xl content-center gap-4 px-4 pt-[4.5rem] pb-10 lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-stretch lg:gap-6"
+      >
+        <div className="ms-plate ms-in flex flex-col justify-between gap-6 p-5 lg:min-h-[32rem] lg:p-8" style={order(0)}>
+          <Brackets />
+          {/* Decorative: the wordmark below names the app. Phones keep the form in view instead. */}
+          <div aria-hidden className="relative hidden shrink-0 sm:block" style={{ width: HALO, height: HALO }}>
+            <VoiceOrb size={ORB} state="idle" halo className="absolute inset-0 text-accent" />
+            <HaloClock minutes={minutes} />
+          </div>
+          <div>
+            <h1 lang="en" className="ms-wordmark ms-wipe font-display">
+              Aspire
+            </h1>
+            <p className="mt-4 max-w-[30ch] text-lead text-balance text-ink-muted">{t.tagline}</p>
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          {expired && (
+            <p role="status" className="ms-plate ms-in flex items-start gap-3 px-4 py-3 text-body text-ink" style={order(1)}>
+              <Clock className="mt-1 size-5 shrink-0 text-signal" aria-hidden />
+              <span>{t.notice}</span>
+            </p>
+          )}
+
+          <section aria-label={t.title} className="ms-in flex w-full justify-center" style={order(2)}>
+            <SignIn
+              routing="hash"
+              withSignUp
+              forceRedirectUrl={next}
+              fallbackRedirectUrl={next}
+              signUpForceRedirectUrl={next}
+              signUpFallbackRedirectUrl={next}
+              appearance={CLERK_APPEARANCE}
+            />
+          </section>
+        </div>
       </main>
     </MotionConfig>
   );

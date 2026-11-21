@@ -4,7 +4,7 @@
 // "Where are you?" prompt. The shell (Assistant.tsx) owns the state; these only render it.
 
 import { SignOutButton } from "@clerk/nextjs";
-import { Brain, Cable, Check, ChevronRight, Download, LoaderCircle, LocateFixed, LogOut, MapPin, Plus, Repeat, Settings, Sunrise, Trash2, type LucideIcon } from "lucide-react";
+import { Brain, Cable, Check, ChevronRight, Download, Languages, LoaderCircle, LocateFixed, LogOut, MapPin, Plus, Repeat, Settings, Sunrise, Trash2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { BotLinks } from "@/components/aspire/BotLinks";
@@ -17,6 +17,7 @@ import { HTML_LANG, LANG_NAMES, LANGS, type Lang } from "@/lib/lang";
 import { cleanCity } from "@/lib/state";
 import type { DeviceContext, Title, VoiceStyle } from "@/lib/tools/types";
 import { UI } from "@/lib/ui-text";
+import { letterOf } from "@/components/v6/text";
 import { positionRefused } from "@/lib/use-ambient";
 import { cn } from "@/lib/utils";
 import { isAllowedWebhook } from "@/lib/webhooks";
@@ -64,7 +65,8 @@ export function WherePrompt({ t, onAllow, onCity, onLater }: { t: T; onAllow: ()
         onClick={allow}
         aria-busy={looking || undefined}
         aria-disabled={looking || undefined}
-        className={cn("press inline-flex min-h-14 items-center justify-center gap-2 rounded-full bg-accent px-6 text-body font-semibold text-on-accent", looking && "cursor-default opacity-60")}
+        data-primary
+        className={cn("hud-btn min-h-14 w-full", looking && "cursor-default opacity-60")}
       >
         {looking ? <LoaderCircle className="size-5 animate-spin still:animate-none" aria-hidden /> : <LocateFixed className="size-5" aria-hidden />}
         {t.hud.allow}
@@ -73,11 +75,12 @@ export function WherePrompt({ t, onAllow, onCity, onLater }: { t: T; onAllow: ()
         <CityField t={t} value="" onSave={onCity} autoFocus />
       ) : (
         <button type="button" onClick={() => setTyping(true)} className={rowBtn}>
-          <MapPin className="size-5 text-accent" aria-hidden />
-          {t.hud.setCity}
+          <MapPin className="size-5 shrink-0 text-ink-muted" aria-hidden />
+          <span className="flex-1">{t.hud.setCity}</span>
+          <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />
         </button>
       )}
-      <button type="button" onClick={onLater} className="press min-h-12 rounded-full px-5 text-body text-ink-muted underline hover:text-ink">
+      <button type="button" onClick={onLater} data-muted className="hud-readout hud-rule min-h-12 self-center px-2 hover:text-ink">
         {t.hud.notNow}
       </button>
     </div>
@@ -110,10 +113,10 @@ export function CityField({ t, value, onSave, autoFocus }: { t: T; value: string
           setV(e.target.value);
           setSaved(false);
         }}
-        className="min-h-12 min-w-0 flex-1 rounded-md border border-line bg-panel-2 px-3 text-body text-ink placeholder:text-ink-faint focus-visible:border-accent"
+        className="ms-input flex-1 text-body"
       />
-      <button type="submit" className="press inline-flex min-h-12 shrink-0 items-center gap-2 rounded-md border border-line px-4 text-body font-medium text-ink hover:bg-panel-3">
-        {saved && <Check className="size-5 text-success" aria-hidden />}
+      <button type="submit" className="hud-btn min-h-12 shrink-0">
+        {saved && <Check className="size-5" aria-hidden />}
         {saved ? t.saved : t.save}
       </button>
       <span role="status" className="sr-only">
@@ -125,14 +128,21 @@ export function CityField({ t, value, onSave, autoFocus }: { t: T; value: string
 
 /* ---- menu ---- */
 
-export function MenuBody({ t, onNewChat, onBriefing, open }: { t: T; onNewChat?: () => void; onBriefing: () => void; open: (s: "memory" | "connections" | "settings") => void }) {
+export function MenuBody({ t, onNewChat, onBriefing, open, onTranslate, translateLabel }: { t: T; onNewChat?: () => void; onBriefing: () => void; open: (s: "memory" | "connections" | "settings") => void; onTranslate?: () => void; translateLabel?: string }) {
+  // Lettered in the order shown, so the letters never skip when there is no chat to start anew.
+  const rows: [LucideIcon, string, () => void][] = [
+    ...(onNewChat ? [[Plus, t.newChat, onNewChat] as [LucideIcon, string, () => void]] : []),
+    [Sunrise, t.briefing, onBriefing],
+    ...(onTranslate && translateLabel ? [[Languages, translateLabel, onTranslate] as [LucideIcon, string, () => void]] : []),
+    [Brain, t.memory, () => open("memory")],
+    [Cable, t.connections, () => open("connections")],
+    [Settings, t.settings, () => open("settings")],
+  ];
   return (
-    <nav aria-label={t.menu} className="flex flex-col gap-2">
-      {onNewChat && <MenuRow icon={Plus} label={t.newChat} onClick={onNewChat} />}
-      <MenuRow icon={Sunrise} label={t.briefing} onClick={onBriefing} />
-      <MenuRow icon={Brain} label={t.memory} onClick={() => open("memory")} />
-      <MenuRow icon={Cable} label={t.connections} onClick={() => open("connections")} />
-      <MenuRow icon={Settings} label={t.settings} onClick={() => open("settings")} />
+    <nav aria-label={t.menu} className="flex flex-col border-t border-hair">
+      {rows.map(([icon, label, onClick], i) => (
+        <MenuRow key={label} letter={letterOf(i)} icon={icon} label={label} onClick={onClick} />
+      ))}
     </nav>
   );
 }
@@ -149,9 +159,21 @@ export function SettingsBody(p: {
   update: Update;
   sample: (v: VoiceStyle) => void;
   chooseLang: (l: Lang) => void;
-  setShareLocation: (on: boolean) => void;
+  /** May return the lookup's promise: the switch then shows that it is working until it settles. */
+  setShareLocation: (on: boolean) => void | Promise<unknown>;
 }) {
   const { t, settings, prefs, setPrefs, update } = p;
+  // Turning the position on asks the browser, which can take 4 to 10 seconds: the switch says it is
+  // working and takes no second press meanwhile (the same waiting state as the first-open prompt).
+  const [locating, setLocating] = useState(false);
+  const shareLocation = (on: boolean) => {
+    if (locating) return;
+    const wait = p.setShareLocation(on);
+    if (!wait || typeof wait.then !== "function") return;
+    setLocating(true);
+    const done = () => setLocating(false);
+    void wait.then(done, done);
+  };
   const title: Title = settings.title ?? "mr";
   // Each choice group is named by the heading just above it (aria-labelledby), not a second copy of it.
   const id = useId();
@@ -160,7 +182,7 @@ export function SettingsBody(p: {
       <Section title={t.voice} id={`${id}voice`}>
         {/* Spoken answers on/off: the same switch as the speaker button in the agent panel's header. Screen
             reader mode keeps Aspire's own voice off, so the switch shows off (and says why) while it is on. */}
-        <div className="mb-4">
+        <div className="mb-4 border-t border-hair">
           <Toggle
             label={t.voiceReplies}
             help={prefs.screenReader ? t.voiceRepliesSr : t.voiceRepliesHelp}
@@ -195,7 +217,7 @@ export function SettingsBody(p: {
             </Choice>
           ))}
         </Choices>
-        <div className="mt-4">
+        <div className="mt-4 border-t border-hair">
           <Toggle label={t.screenReaderMode} help={t.screenReaderHelp} checked={prefs.screenReader} t={t} onChange={(on) => setPrefs({ screenReader: on })} />
         </div>
       </Section>
@@ -209,8 +231,12 @@ export function SettingsBody(p: {
         </Choices>
       </Section>
       <Section title={t.location}>
-        <Toggle label={t.useLocation} icon={LocateFixed} checked={settings.shareLocation === true} t={t} onChange={p.setShareLocation} />
-        <h4 className="mt-4 mb-2 text-body font-medium text-ink">{t.hud.myCity}</h4>
+        <div className="border-t border-hair">
+          <Toggle label={t.useLocation} icon={LocateFixed} checked={settings.shareLocation === true} busy={locating} t={t} onChange={shareLocation} />
+        </div>
+        <h4 data-muted className="hud-readout mt-4 mb-2">
+          {t.hud.myCity}
+        </h4>
         <CityField t={t} value={settings.city ?? ""} onSave={(city) => setSetting(update, { city: city || undefined })} />
         <p className="mt-1 text-small text-ink-muted">{t.hud.cityHelp}</p>
       </Section>
@@ -218,7 +244,7 @@ export function SettingsBody(p: {
         <PushToggle lang={p.lang} />
       </Section>
       <Section title={t.display}>
-        <h4 id={`${id}size`} className="mb-2 text-body font-medium text-ink">
+        <h4 id={`${id}size`} data-muted className="hud-readout mb-2">
           {t.textSize}
         </h4>
         <Choices labelledBy={`${id}size`}>
@@ -234,11 +260,11 @@ export function SettingsBody(p: {
             </Choice>
           ))}
         </Choices>
-        <div className="mt-4 flex flex-col gap-3">
+        <div className="mt-4 flex flex-col border-t border-hair">
           <Toggle label={t.skyEffects} help={t.skyEffectsHelp} checked={prefs.skyEffects} t={t} onChange={(on) => setPrefs({ skyEffects: on })} />
           <Toggle label={t.calmMode} help={t.calmHelp} checked={prefs.calm} t={t} onChange={(on) => setPrefs({ calm: on })} />
         </div>
-        <h4 id={`${id}units`} className="mt-4 mb-2 text-body font-medium text-ink">
+        <h4 id={`${id}units`} data-muted className="hud-readout mt-4 mb-2">
           {t.units}
         </h4>
         <Choices labelledBy={`${id}units`}>
@@ -279,27 +305,29 @@ export function SettingsBody(p: {
       </Section>
       <DesktopLink lang={p.lang} />
       <p className="mt-3 text-small text-ink-muted">
-        <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className={cn(rowBtn, "w-auto px-5")}>
-          <Download className="size-5" aria-hidden />
+        <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className="hud-btn min-h-12 whitespace-normal py-2">
+          <Download className="size-5 shrink-0" aria-hidden />
           {t.desktopDownload}
         </a>
-        <span className="mt-1 block">{t.desktopDownloadHelp}</span>
+        <span className="mt-2 block">{t.desktopDownloadHelp}</span>
       </p>
-      <div className="mt-6">
+      <div className="mt-7 border-t border-hair pt-4">
         {/* Clerk awaits the button's onClick (dropPush) before signing out. */}
         <SignOutButton redirectUrl="/login">
-          <button type="button" onClick={dropPush} className={cn(rowBtn, "w-auto px-5")}>
-            <LogOut className="size-5" aria-hidden />
+          <button type="button" onClick={dropPush} className="hud-btn min-h-12">
+            <LogOut className="size-5 shrink-0" aria-hidden />
             {t.signOut}
           </button>
         </SignOutButton>
       </div>
-      <p className="mt-6 flex flex-wrap items-center gap-x-2 text-small text-ink-muted">
-        <Link href="/privacy" className="inline-flex min-h-12 items-center underline">
+      <p className="mt-4 flex flex-wrap items-center gap-x-3">
+        <Link href="/privacy" data-muted className="hud-readout hud-rule inline-flex min-h-12 items-center hover:text-ink">
           {t.privacy}
         </Link>
-        <span aria-hidden>·</span>
-        <Link href="/terms" className="inline-flex min-h-12 items-center underline">
+        <span aria-hidden className="text-ink-faint">
+          ·
+        </span>
+        <Link href="/terms" data-muted className="hud-readout hud-rule inline-flex min-h-12 items-center hover:text-ink">
           {t.terms}
         </Link>
       </p>
@@ -334,7 +362,8 @@ export function MemoryBody({ t, lang, device, update }: { t: T; lang: Lang; devi
   const drop = (a: Parameters<typeof applyActions>[1][number]) => () => update((d) => applyActions(d, [a]));
   return (
     <>
-      <Section title={t.memory}>
+      {/* The sheet is already titled Memory: this heading stays for screen readers and for focus, unseen. */}
+      <Section title={t.memory} quiet>
         <List
           t={t}
           items={Object.entries(device.memory).map(([k, v]) => ({
@@ -414,24 +443,31 @@ export function MemoryBody({ t, lang, device, update }: { t: T; lang: Lang; devi
 
 /* ---- small building blocks ---- */
 
-const rowBtn = "press panel-2 flex min-h-14 w-full items-center gap-3 rounded-md border border-line px-4 text-left text-body font-medium text-ink hover:bg-panel-3";
+// A hairline row: the line under it and the orange rule that grows from the left come from the kit.
+const rowBtn = "hud-row ms-row text-body font-medium";
 
-function MenuRow({ icon: Icon, label, onClick }: { icon: LucideIcon; label: string; onClick: () => void }) {
+function MenuRow({ letter, icon: Icon, label, onClick }: { letter: string; icon: LucideIcon; label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={rowBtn}>
-      <Icon className="size-6 shrink-0 text-accent" aria-hidden />
+    <button type="button" onClick={onClick} data-shift className={rowBtn}>
+      <span aria-hidden className="hud-letter w-6">
+        {letter}.
+      </span>
+      <Icon className="size-5 shrink-0 text-ink-muted" aria-hidden />
       <span className="flex-1">{label}</span>
       <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />
     </button>
   );
 }
 
-function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
+function Section({ title, id, quiet = false, children }: { title: string; id?: string; quiet?: boolean; children: React.ReactNode }) {
   return (
-    <section className="mt-6 first:mt-0">
+    <section className="mt-7 border-t border-hair pt-4 first:mt-0 first:border-t-0 first:pt-0">
       {/* tabIndex -1: where focus lands when the last row of a list is removed (shown to keyboard users). */}
-      <h3 tabIndex={-1} id={id} className="mb-2 text-label tracking-[0.08em] text-accent uppercase outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-        {title}
+      <h3 tabIndex={-1} id={id} className={cn("hud-label mb-3 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent", quiet && "sr-only focus-visible:not-sr-only")}>
+        <span aria-hidden className="hud-slash">
+          {"//"}
+        </span>
+        <span className="hud-label-text">{title}</span>
       </h3>
       {children}
     </section>
@@ -450,44 +486,30 @@ function Choices({ labelledBy, children }: { labelledBy: string; children: React
 function Choice({ pressed, disabled, onClick, children }: { pressed: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   // aria-disabled, not disabled: a natively disabled button would blur to <body>, outside the modal.
   return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      aria-disabled={disabled || undefined}
-      onClick={() => !disabled && onClick()}
-      className={cn(
-        "press inline-flex min-h-12 items-center gap-2 rounded-full border px-5 text-body font-medium",
-        disabled && "cursor-default opacity-60",
-        pressed ? "border-accent bg-accent/15 text-ink" : "border-line text-ink-muted hover:bg-panel-3 hover:text-ink",
-      )}
-    >
-      {pressed && <Check className="size-5 shrink-0 text-accent" aria-hidden />}
+    <button type="button" aria-pressed={pressed} aria-disabled={disabled || undefined} onClick={() => !disabled && onClick()} className="hud-btn ms-choice">
+      {/* The tick, not only the orange edge, says which one is chosen. */}
+      {pressed && <Check className="size-4 shrink-0" aria-hidden />}
       {children}
     </button>
   );
 }
 
-/** An on/off switch with the visible word, so colour is never the only cue. */
-function Toggle({ label, help, icon: Icon, checked, disabled, t, onChange }: { label: string; help?: string; icon?: LucideIcon; checked: boolean; disabled?: boolean; t: T; onChange: (on: boolean) => void }) {
+/** An on/off switch with the visible word, so colour is never the only cue. `busy`: the change is
+ * being worked on (a position lookup), so the switch spins, says so, and takes no second press. */
+function Toggle({ label, help, icon: Icon, checked, disabled, busy, t, onChange }: { label: string; help?: string; icon?: LucideIcon; checked: boolean; disabled?: boolean; busy?: boolean; t: T; onChange: (on: boolean) => void }) {
+  const held = disabled || busy;
   return (
     // aria-disabled, not disabled: a natively disabled switch would drop focus out of the sheet.
-    <button type="button" role="switch" aria-checked={checked} aria-disabled={disabled || undefined} onClick={() => !disabled && onChange(!checked)} className={cn(rowBtn, "py-2", disabled && "cursor-default opacity-60")}>
-      {Icon && <Icon className="size-5 shrink-0 text-ink-muted" aria-hidden />}
+    <button type="button" role="switch" aria-checked={checked} aria-busy={busy || undefined} aria-disabled={held || undefined} onClick={() => !held && onChange(!checked)} className={rowBtn}>
+      {busy ? <LoaderCircle className="size-5 shrink-0 animate-spin text-ink-muted still:animate-none" aria-hidden /> : Icon && <Icon className="size-5 shrink-0 text-ink-muted" aria-hidden />}
       <span className="flex min-w-0 flex-1 flex-col">
         <span>{label}</span>
         {help && <span className="text-small font-normal text-ink-muted">{help}</span>}
       </span>
-      <span aria-hidden className={cn("shrink-0 text-small", checked ? "text-accent" : "text-ink-muted")}>
+      <span aria-hidden className="ms-state">
         {checked ? t.on : t.off}
       </span>
-      <span aria-hidden className={cn("relative h-7 w-12 shrink-0 rounded-full border", checked ? "border-accent bg-accent/30" : "border-line-strong bg-panel-3")}>
-        <span
-          className={cn(
-            "absolute top-1/2 left-1 size-5 -translate-y-1/2 rounded-full transition-transform duration-150 still:transition-none",
-            checked ? "translate-x-5 bg-accent" : "translate-x-0 bg-ink-muted",
-          )}
-        />
-      </span>
+      <span aria-hidden className="ms-switch" />
     </button>
   );
 }
@@ -504,9 +526,9 @@ function focusAfterRemove(button: HTMLElement) {
 function List({ items, t }: { items: { key: string; name?: string; body: React.ReactNode; remove?: () => void }[]; t: T }) {
   if (!items.length) return <p className="text-body text-ink-muted">{t.nothingSaved}</p>;
   return (
-    <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel-2">
+    <ul className="border-t border-hair">
       {items.map((it) => (
-        <li key={it.key} className="flex items-center gap-3 px-4 py-2 text-body">
+        <li key={it.key} className="hud-row flex items-center gap-3 py-2 pl-1 text-body">
           <span className="min-w-0 flex-1">{it.body}</span>
           {it.remove && (
             <button
@@ -517,7 +539,8 @@ function List({ items, t }: { items: { key: string; name?: string; body: React.R
               }}
               aria-label={it.name ? `${t.remove}: ${it.name}` : t.remove}
               title={t.remove}
-              className="press grid size-12 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-panel-3 hover:text-danger"
+              data-square
+              className="hud-btn size-12 shrink-0 border-transparent text-ink-muted"
             >
               <Trash2 className="size-5" aria-hidden />
             </button>
@@ -534,7 +557,7 @@ function WebhookField({ label, kind, value, t, onSave }: { label: string; kind: 
   const bad = v.trim() !== "" && !isAllowedWebhook(kind, v.trim());
   return (
     <div className="mt-4">
-      <label className="mb-1 block text-body font-medium text-ink" htmlFor={`hook-${kind}`}>
+      <label data-muted className="hud-readout mb-2 block" htmlFor={`hook-${kind}`}>
         {label}
       </label>
       <div className="flex gap-2">
@@ -551,10 +574,7 @@ function WebhookField({ label, kind, value, t, onSave }: { label: string; kind: 
           placeholder={kind === "discord" ? "https://discord.com/api/webhooks/..." : "https://hooks.slack.com/services/..."}
           aria-invalid={bad}
           aria-describedby={bad ? `hook-${kind}-error` : undefined}
-          className={cn(
-            "min-h-12 min-w-0 flex-1 rounded-md border bg-panel-2 px-3 text-body text-ink placeholder:text-ink-faint focus-visible:border-accent",
-            bad ? "border-danger" : "border-line",
-          )}
+          className="ms-input flex-1 text-body"
         />
         <button
           type="button"
@@ -563,9 +583,9 @@ function WebhookField({ label, kind, value, t, onSave }: { label: string; kind: 
             onSave(v.trim());
             setSaved(true);
           }}
-          className="press inline-flex min-h-12 shrink-0 items-center gap-2 rounded-md border border-line px-4 text-body font-medium text-ink hover:bg-panel-3 disabled:opacity-60"
+          className="hud-btn min-h-12 shrink-0"
         >
-          {saved && <Check className="size-5 text-success" aria-hidden />}
+          {saved && <Check className="size-5" aria-hidden />}
           {saved ? t.saved : t.save}
         </button>
         <span role="status" className="sr-only">

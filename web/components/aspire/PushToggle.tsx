@@ -9,7 +9,6 @@
 import { useEffect, useState } from "react";
 import { SYNC_EVENT } from "@/lib/device-store";
 import type { Lang } from "@/lib/lang";
-import { cn } from "@/lib/utils";
 
 const KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
 const HIDE_KEY = "aspire:push-hide-text";
@@ -193,18 +192,16 @@ export function PushToggle({ lang }: { lang: Lang }) {
         disabled={!usable}
         aria-busy={status === "loading"}
         onClick={() => void (on ? turnOff() : turnOn(hide))}
-        className="flex min-h-12 w-full items-center gap-3 py-2 text-left text-body font-medium text-ink disabled:opacity-60"
+        className="hud-row ms-row text-body font-medium"
       >
         <span className="flex min-w-0 flex-1 flex-col">
           <span>{t.title}</span>
           <span className="text-small font-normal text-ink-muted">{t.help}</span>
         </span>
-        <span aria-hidden className={cn("shrink-0 text-small", on ? "text-accent" : "text-ink-muted")}>
+        <span aria-hidden className="ms-state">
           {on ? t.on : t.off}
         </span>
-        <span aria-hidden className={cn("relative h-7 w-12 shrink-0 rounded-full border", on ? "border-accent bg-accent/30" : "border-line-strong bg-panel-3")}>
-          <span className={cn("absolute top-1/2 left-1 size-5 -translate-y-1/2 rounded-full transition-transform duration-150 still:transition-none", on ? "translate-x-5 bg-accent" : "translate-x-0 bg-ink-muted")} />
-        </span>
+        <span aria-hidden className="ms-switch" />
       </button>
       {note && (
         <p role="status" className="text-small text-ink-muted">

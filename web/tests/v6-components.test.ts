@@ -12,11 +12,12 @@ import { AirCard, aqiPosition } from "@/components/v6/AirCard";
 import { ageText, Card } from "@/components/v6/Card";
 import { CityPanel, cityTabs } from "@/components/v6/CitySheet";
 import { HeroCard, placeClock } from "@/components/v6/HeroCard";
-import { SunCard, sunTimes } from "@/components/v6/SunCard";
+import { SunCard, sunNow, sunTimes } from "@/components/v6/SunCard";
 import { TopNav } from "@/components/v6/TopNav";
 import { TrafficCard, trafficProvenance } from "@/components/v6/TrafficCard";
 import { departuresFromAmbient, minutesLeft, osmStops, TransitCard, type Departure } from "@/components/v6/TransitCard";
 import { fill, V6 } from "@/components/v6/text";
+import { readFileSync } from "node:fs";
 
 const SYMBOLS = /[\u{2190}-\u{21FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]|\p{Extended_Pictographic}/u;
 const NOW = Date.parse("2026-11-21T04:00:00Z"); // 12:00 in Erdenet / Ulaanbaatar
@@ -74,7 +75,12 @@ describe("HeroCard", () => {
     expect(out).toContain(">12°<");
     expect(out).toMatch(/Feels like.*10°/);
     expect(out).toMatch(/H.*14°.*L.*9°/);
-    expect(out).toContain(">12:00</time>");
+    // The clock is a rolling figure: the plain time is what is read aloud, the digits are its picture.
+    expect(out).toMatch(/<time class="hr-clock"><span class="hud-odo"><span class="sr-only">12:00<\/span><span aria-hidden="true" class="hud-odo-row">/);
+    // The server draws no seconds: they are counted from the device's clock once it is known.
+    expect(out).not.toContain("hr-sec");
+    // The temperature is the screen's one giant figure, and it rolls.
+    expect(out).toMatch(/<data value="12.4" class="hud-giant hr-temp"><span class="hud-odo"><span class="sr-only">12°<\/span>/);
     expect(out).toContain("Open city map");
     expect(out).toContain('data-mode="days"');
     expect(out).toContain("Next 3 days");
@@ -87,6 +93,10 @@ describe("HeroCard", () => {
     const out = html(HeroCard, { ...base, weather: { ...weather, hourly }, now: null });
     expect(out).toContain('data-mode="hourly"');
     expect(out).toContain("80% rain");
+    // The chance of rain is also a bar along each column's hairline, as tall as the chance.
+    expect(out).toMatch(/<li class="hr-hour" style="--hr-i:0;--hr-rain:0.8"><span aria-hidden="true" class="hr-rain-bar"><i><\/i><\/span>/);
+    // The word is printed once; later columns show the figure and keep the phrase for a screen reader.
+    expect(out).toContain('<span aria-hidden="true" class="hud-readout text-ink">70%</span><span class="sr-only">70% rain</span>');
     expect(out).not.toContain("<time");
   });
 
@@ -162,7 +172,16 @@ describe("TrafficCard (replaces the taxi readout)", () => {
     expect(out).toContain("20 sec. ago");
     expect(out).toContain('data-prov="live"');
     expect(out).toContain("Орхон ТКХДТ");
-    expect(out).toContain("Live cameras");
+    // The dial is one image named by the panel and the level; the level's word sits at its centre.
+    expect(out).toContain('<div class="hud-gauge cd-dial" role="img" aria-label="Traffic: Heavy" style="--hud-fill:1">');
+    expect(out).toContain('<span class="cd-dial-word">Heavy</span>');
+    // The count rolls: a screen reader gets the phrase once; the digits and words on screen are decoration.
+    expect(out).toContain('<p class="hud-readout cd-window"><span class="hud-odo"><span class="sr-only">60 vehicles counted</span>');
+    expect(out).toContain('<span aria-hidden="true"> vehicles counted</span>');
+    expect(out).toContain('<button type="button" class="press hud-btn cd-bracket shrink-0">Cameras</button>');
+    // The green dot says "live" once: the card prints the word nowhere (a screen reader hears it on the source line).
+    expect(out).toContain('<span class="shrink-0 sr-only">Live</span>');
+    expect(out.replace(/<span class="[^"]*sr-only[^"]*">[^<]*<\/span>/g, "")).not.toMatch(/\bLive\b/);
     expect(out).not.toMatch(/taxi/i);
   });
 
@@ -171,7 +190,9 @@ describe("TrafficCard (replaces the taxi readout)", () => {
     const traffic = { cameras: [{ ...cams[0], name: long }, cams[1]], summary: { level: "high" as const, busiest: [long, "Төв талбай"], updatedAt: ago(20) } };
     const out = html(TrafficCard, { lang: "en", now: NOW, city: "Erdenet", traffic, credit: "Орхон ТКХДТ" });
     // Phones: name, load, count (the age is on the source line); from sm: the age column too.
-    expect(out).toMatch(/data-rows="busiest" class="grid grid-cols-\[minmax\(0,1fr\)_auto_auto\] [^"]*sm:grid-cols-\[minmax\(0,1fr\)_auto_auto_auto\]/);
+    // The list wipes in row by row the first time it is seen (hud-reveal), and each row is a hairline row.
+    expect(out).toMatch(/data-rows="busiest" class="hud-reveal grid grid-cols-\[minmax\(0,1fr\)_auto_auto\] [^"]*sm:grid-cols-\[minmax\(0,1fr\)_auto_auto_auto\]/);
+    expect((out.match(/<li class="hud-row col-span-3 grid /g) ?? []).length).toBe(2);
     expect(out).toMatch(/<span class="[^"]*hidden[^"]*sm:block[^"]*">20 sec\. ago/);
     expect((out.match(/grid-cols-subgrid/g) ?? []).length).toBe(2);
     // Low vision (WCAG 1.4.4 / 1.4.10): the whole name stays readable at large text, no hover needed.
@@ -187,9 +208,12 @@ describe("TrafficCard (replaces the taxi readout)", () => {
     expect(out).toContain('data-prov="estimated"');
     expect(out).toContain("Google");
     expect(out).toContain("+6 min vs free flow");
-    expect(out).toContain("Live cameras");
+    expect(out).toContain('<span aria-hidden="true">+</span><span class="hud-odo"><span class="sr-only">+6 min vs free flow</span>');
+    expect(out).toContain('aria-label="Traffic: Moderate"');
+    expect(out).toContain('<button type="button" class="press hud-btn cd-bracket shrink-0">Cameras</button>');
+    expect(out).not.toMatch(/\bLive\b/);
     expect(out).not.toContain("v6-live-dot");
-    expect(html(TrafficCard, { lang: "en", now: NOW, city: "London", google: { level: "light", delayMin: 0 }, googleAt: ago(60) })).not.toContain("Live cameras");
+    expect(html(TrafficCard, { lang: "en", now: NOW, city: "London", google: { level: "light", delayMin: 0 }, googleAt: ago(60) })).not.toMatch(/Cameras|cd-bracket/);
   });
 
   it("a stale snapshot does not claim a level; Google steps in when the cameras have gone quiet", () => {
@@ -230,6 +254,11 @@ describe("TransitCard", () => {
     expect((out.match(/v6-live-dot/g) ?? []).length).toBe(1);
     expect(out).toContain('data-kind="scheduled"');
     expect(out).toContain("Scheduled");
+    // A live row shows the dot; its word is kept for screen readers only. Minutes roll and are read whole.
+    expect(out).toMatch(/data-kind="live">.*?<span class="sr-only">5 min<\/span>.*?<span aria-hidden="true"> min<\/span><\/span><span class="sr-only">Live<\/span>/);
+    expect(out).toContain('<span class="readout text-meta text-ink-faint">Scheduled</span>');
+    expect(out.replace(/<span class="[^"]*sr-only[^"]*">[^<]*<\/span>/g, "")).not.toMatch(/\bLive\b/);
+    expect(out).toContain('<span class="sr-only">Leave in 3 min</span>');
     expect(out).toContain("View all routes");
   });
 
@@ -240,6 +269,8 @@ describe("TransitCard", () => {
     expect(out).toContain("Peace Ave");
     expect(out).toContain("120 m");
     expect(out).toContain("No timetable data");
+    // Said once for the list, not once per stop.
+    expect((out.match(/No timetable data/g) ?? []).length).toBe(1);
     expect(out).toContain("OpenStreetMap contributors");
     expect(out).not.toContain("5 min");
     expect(out).not.toContain("Stops only in");
@@ -257,7 +288,13 @@ describe("TransitCard", () => {
     const out = html(TransitCard, { lang: "en", now: NOW, coverage: "live", city: "Erdenet", departures: [], liveBuses: { count: 7, at: ago(900) }, onViewRoutes: noop });
     expect(out).toContain("No upcoming departures right now.");
     expect(out).not.toContain("7 buses");
-    expect(html(TransitCard, { lang: "en", now: NOW, coverage: "live", departures: [], liveBuses: { count: 7, at: ago(10) }, onViewRoutes: noop })).toContain("7 buses live on the map");
+    const counted = html(TransitCard, { lang: "en", now: NOW, coverage: "live", departures: [], liveBuses: { count: 7, at: ago(10) }, onViewRoutes: noop });
+    expect(counted).toContain("7 buses live on the map");
+    // The count is the panel's big figure. The whole sentence is read aloud; on screen the dot stands for "live".
+    expect(counted).toContain('<span class="hud-odo cd-count"><span class="sr-only">7 buses live on the map</span>');
+    expect(counted).toMatch(/<span aria-hidden="true" class="cd-count-caption"><span aria-hidden="true" class="[^"]*v6-live-dot[^"]*"><\/span>buses on the map<\/span>/);
+    // Only what is printed counts: tags (and their class names) are dropped before looking for the word.
+    expect(counted.replace(/<span class="[^"]*sr-only[^"]*">[^<]*<\/span>/g, "").replace(/<[^>]*>/g, " ")).not.toMatch(/\blive\b/i);
     expect(html(TransitCard, { lang: "en", now: NOW, coverage: "none", departures: [], onViewRoutes: noop })).toContain("No data yet");
   });
 
@@ -281,6 +318,9 @@ describe("AirCard", () => {
     const out = html(AirCard, { lang: "en", air: { aqi: 24, category: "good" }, pm25: 5, prov: { source: "Open-Meteo", ageS: 600, kind: "live" } });
     expect(out).toContain(">24<");
     expect(out).toContain("Good");
+    // The dial is one image named by its reading; its arc is the index's place on the scale.
+    expect(out).toContain('role="img" aria-label="US AQI: 24, Good"');
+    expect(out).toMatch(/class="hud-gauge hr-air-gauge"[^>]*style="--hud-fill:0\.08"/);
     expect(out).toContain("A good day to breathe easy.");
     expect(out).toContain("PM2.5");
     expect(out).toContain("Open-Meteo");
@@ -303,6 +343,13 @@ describe("SunCard", () => {
     const out = html(SunCard, { lang: "en", now: NOW, coords: { lat: 49.03, lng: 104.08 }, timeZone: "Asia/Ulaanbaatar", autoScene: true, onAutoScene: noop });
     expect(out).toContain("Tomorrow&#x27;s sunrise");
     expect(out).toMatch(/shorter than today/);
+    // Noon in Erdenet: the sun is up, a little past half way along its path, and the dot is on the arc.
+    const at = sunNow([{ t: NOW - 4 * 3600_000, rise: true }, { t: NOW + 4 * 3600_000, rise: false }], NOW);
+    expect(at).toEqual({ up: true, part: 0.5 });
+    expect(sunNow([{ t: NOW - 3600_000, rise: false }, { t: NOW + 11 * 3600_000, rise: true }], NOW)).toMatchObject({ up: false });
+    expect(sunNow([{ t: NOW - 3600_000, rise: false }], NOW)).toBeNull();
+    expect(out).toMatch(/<path class="hr-arc-done"[^>]*style="--hr-sun:0\.\d{3}"/);
+    expect(out).toMatch(/<circle class="hr-arc-dot" cx="[\d.]+" cy="[\d.]+" r="3.5"/);
     expect(out).toContain('role="switch"');
     expect(out).toContain('aria-checked="true"');
     expect(out).toContain("Calculated");
@@ -351,11 +398,40 @@ describe("CityPanel", () => {
 describe("TopNav, AgentPanel, Card states", () => {
   it("nav marks the current view and shows the shortcut", () => {
     const out = html(TopNav, { lang: "en", view: "map", onView: noop, onSearch: noop, onSettings: noop });
-    expect(out).toMatch(/aria-current="page"[^>]*>City map/);
+    // The current view: aria-current on its tab, a lit orange square (no numeral: the panels own the
+    // 001 to 007 indices), its name as real text. The other two carry an unlit square.
+    expect(out).toMatch(/aria-current="page" class="press hud-rule fr-tab"><span aria-hidden="true" class="fr-tab-sq" data-active="true"><\/span><span class="hud-decode"><span class="hud-decode-text">City map<\/span>/);
+    expect(out.match(/aria-current=/g)).toHaveLength(1);
+    expect(out).toContain('<span aria-hidden="true" class="fr-tab-sq"></span><span class="hud-decode"><span class="hud-decode-text">Overview</span>');
+    expect(out).toContain('<span aria-hidden="true" class="fr-tab-sq"></span><span class="hud-decode"><span class="hud-decode-text">Saved places</span>');
+    expect(out).not.toMatch(/fr-tab"><span[^>]*>\d{3}</);
+    expect(out).toMatch(/id="aspire-search" type="button" aria-keyshortcuts="Control\+K"/);
     expect(out).toContain("Ctrl K");
     expect(out).toContain('aria-label="Settings"');
     expect(out).not.toContain("Back to my location");
-    expect(html(TopNav, { lang: "en", view: "overview", onView: noop, onSearch: noop, onSettings: noop, onMyLocation: noop })).toContain("Back to my location");
+    const back = html(TopNav, { lang: "en", view: "overview", onView: noop, onSearch: noop, onSettings: noop, onMyLocation: noop });
+    expect(back).toContain("Back to my location");
+    // At rest the button is not busy; the waiting state appears only while a lookup runs.
+    expect(back).not.toMatch(/aria-busy|aria-disabled/);
+  });
+
+  it("nav: the scroll ruler is decoration, starts empty, and a slow location lookup shows as waiting", () => {
+    const out = html(TopNav, { lang: "en", view: "overview", onView: noop, onSearch: noop, onSettings: noop });
+    // One banner holding the one named navigation; the ruler under it is hidden from assistive technology.
+    expect(out).toMatch(/^<header class="fr-bar"><nav aria-label="Main" class="fr-bar-row">/);
+    expect(out).toMatch(/<div aria-hidden="true" class="fr-strip"><span aria-hidden="true" class="hud-ticks fr-ticks">/);
+    expect(out).toContain('<span class="fr-pos">000</span>');
+    expect(out).toMatch(/<span aria-hidden="true" class="fr-line" style="transform:scaleX\(0\)"><\/span>/);
+    // No clock in the bar: the station panel has it.
+    expect(out).not.toMatch(/<time|\d\d:\d\d/);
+    const nav = readFileSync(new URL("../components/v6/TopNav.tsx", import.meta.url), "utf8");
+    expect(nav).toContain("aria-busy={locating || undefined}");
+    expect(nav).toContain("aria-disabled={locating || undefined}");
+    expect(nav).toContain("if (locating || !onMyLocation) return;");
+    // The page hands the lookup's promise to the bar and to Settings, so both can show the wait.
+    const app = readFileSync(new URL("../components/Assistant.tsx", import.meta.url), "utf8");
+    expect(app).toContain("setShareLocation={(on) => setShareLocation(on)}");
+    expect(app).not.toContain("void setShareLocation(");
   });
 
   it("agent panel frames the given orb, thread and composer with source chips", () => {
@@ -390,7 +466,9 @@ describe("TopNav, AgentPanel, Card states", () => {
     for (const lang of LANGS) {
       const out = html(NewsStrip, { lang, country: "mn" });
       expect(out).toContain("v6-card");
-      expect(out).not.toMatch(/class="hud|text-hud|text-body|text-label/);
+      // The shell is the instrument panel (class hud-panel); the old v4 panel was the bare class "hud".
+      expect(out).toMatch(/<section[^>]*class="hud-panel v6-card/);
+      expect(out).not.toMatch(/class="(?:[^"]* )?hud(?: [^"]*)?"|text-hud|text-body|text-label/);
       expect(out).toContain("data-skeleton");
       expect(out).not.toMatch(SYMBOLS);
     }

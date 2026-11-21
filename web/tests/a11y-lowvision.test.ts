@@ -35,9 +35,12 @@ describe("hero photo text contrast (item 7, WCAG 1.4.3)", () => {
     const sky: AmbientSky = { kind: "rain", intensity: 0.5, isDay: true, windKph: 10, cloudCover: 90 };
     const weather: AmbientWeather = { tempC: 12, feelsC: 9, text: "Light rain", days: [{ date: "2026-11-21", minC: 9, maxC: 14, text: "Rain", kind: "rain", precipChance: 80 }] };
     const out = html(HeroCard, { lang: "en", place: "Erdenet, Mongolia", sky, weather, photo: null, timeZone: "Asia/Ulaanbaatar", now: NOW, onOpenMap: noop });
-    expect(out).toContain(`<p class="text-copy text-ink">${V6.en.tagline}</p>`);
-    expect(out).toMatch(/<p class="num text-copy text-ink">Feels/);
-    expect(out).toMatch(/<span class="num block text-meta tracking-wide text-ink uppercase">/);
+    expect(out).toContain(`<p class="hud-readout text-ink">${V6.en.tagline}</p>`);
+    expect(out).toMatch(/<p class="hud-readout hr-line text-ink">Feels/);
+    expect(out).toMatch(/<span class="hud-readout block text-ink">/);
+    // The condition, the hours and the source line too: nothing over the photo is set in a muted ink.
+    expect(out).toMatch(/<p class="hud-readout hr-cut text-ink">/);
+    expect(out).not.toMatch(/text-ink-(muted|faint)/);
   });
 });
 
@@ -72,7 +75,13 @@ describe("long live names wrap instead of being cut (item 13, WCAG 1.4.4, 1.4.10
     const app = src("components/Assistant.tsx");
     expect(app).toContain('<span className="max-w-full text-center leading-tight [overflow-wrap:anywhere]">{label}</span>');
     expect(app).not.toContain('<span className="max-w-full truncate">{label}</span>');
-    expect(app).toMatch(/pointer-events-none fixed inset-x-0 z-20 \[@media\(max-height:30rem\)\]:static/);
+    // The dock is solid (no page text shows through it, and a tap between its parts lands on nothing
+    // hidden), and it still scrolls away on short screens.
+    expect(app).toMatch(/className="fr-dock fixed inset-x-0 z-20 \[@media\(max-height:30rem\)\]:static/);
+    expect(app).not.toMatch(/bg-gradient-to-t|pointer-events-none fixed/);
+    expect(src("components/v6/frame.css")).toMatch(/\.fr-dock \{[^}]*border-top: 1px solid var\(--color-hair-strong\);[^}]*background-color: var\(--color-bg\);/);
+    // Mono uppercase labels come from the button's class, so the label span above stays free to wrap.
+    expect(app).toContain('className="press fr-dock-tab"');
     expect(app).toContain("lg:pb-6 [@media(max-height:30rem)]:pb-4");
   });
   it("City sheet: parking, station and operator names are not cut", () => {

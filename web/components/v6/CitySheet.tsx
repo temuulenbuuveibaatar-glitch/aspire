@@ -104,13 +104,13 @@ export function CityPanel({ lang, city, cityName, now, tab: initial }: CityPanel
       panel = (
         <div className="flex flex-col gap-2">
           {known.length > 0 && (
-            <p className="num text-[1.5rem] font-light text-ink">
+            <p className="num text-[1.75rem] leading-tight font-medium tracking-[-0.03em] text-ink">
               {fill(t.free, { n: free })} <span className="text-copy text-ink-muted">{fill(t.of, { n: total })} · {t.approx}</span>
             </p>
           )}
-          <ul className="divide-y divide-line">
+          <ul className="border-t border-hair">
             {p.lots.map((l) => (
-              <li key={l.id} className="flex min-h-11 items-center gap-3 py-1.5">
+              <li key={l.id} className="hud-row flex min-h-11 items-center gap-3 py-1.5">
                 <span lang="mn" className="min-w-0 flex-1 text-copy text-ink [overflow-wrap:anywhere]">
                   {l.name}
                 </span>
@@ -132,9 +132,9 @@ export function CityPanel({ lang, city, cityName, now, tab: initial }: CityPanel
       notAnswering
     ) : (
       <div className="flex flex-col gap-2">
-        <ul className="divide-y divide-line">
+        <ul className="border-t border-hair">
           {f.stations.map((s) => (
-            <li key={s.id} className="flex flex-col gap-1.5 py-2.5">
+            <li key={s.id} className="hud-row flex flex-col gap-1.5 py-2.5">
               <p className="flex items-baseline gap-2">
                 <span lang="mn" className="min-w-0 flex-1 text-copy font-medium text-ink [overflow-wrap:anywhere]">
                   {s.name}
@@ -166,7 +166,7 @@ export function CityPanel({ lang, city, cityName, now, tab: initial }: CityPanel
   return (
     <div className="flex flex-col gap-4">
       {tabs.length > 1 && (
-        <div role="tablist" aria-label={t.city} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }} onKeyDown={onKey}>
+        <div role="tablist" aria-label={t.city} className="grid gap-1 border-b border-hair" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }} onKeyDown={onKey}>
           {tabs.map((k) => {
             const [label, Icon] = LABEL[k];
             return (
@@ -180,7 +180,7 @@ export function CityPanel({ lang, city, cityName, now, tab: initial }: CityPanel
                 tabIndex={k === tab ? 0 : -1}
                 onClick={() => setPicked(k)}
                 title={label}
-                className={cn("press flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-copy", k === tab ? "bg-surface-3 text-ink shadow-[inset_0_-2px_0_var(--color-accent)]" : "text-ink-muted hover:text-ink")}
+                className={cn("hud-rule flex min-h-11 min-w-0 items-center justify-center gap-2 px-2 py-1.5 font-mono text-[0.75rem] tracking-[0.04em] uppercase", k === tab ? "text-ink" : "text-ink-muted hover:text-ink")}
               >
                 <Icon aria-hidden className="size-4 shrink-0" />
                 <span className="min-w-0 text-center leading-tight [overflow-wrap:anywhere]">{label}</span>
@@ -205,7 +205,7 @@ interface CitySheetProps extends CityPanelProps {
 export function CitySheet({ open, onClose, ...panel }: CitySheetProps) {
   const t = textFor(panel.lang);
   return (
-    <Sheet open={open} title={panel.cityName ? `${t.city} · ${panel.cityName}` : t.city} closeLabel={UI[panel.lang].close} onClose={onClose}>
+    <Sheet open={open} title={`${t.parking} · ${t.fuel}`} index="014" closeLabel={UI[panel.lang].close} onClose={onClose}>
       <CityPanel key={panel.tab} {...panel} />
     </Sheet>
   );

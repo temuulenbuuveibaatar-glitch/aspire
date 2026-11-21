@@ -6,6 +6,7 @@ import { appName, checkAppAction, detectPlatform, PLATFORM_NAMES, type Platform 
 import { desktopOpenAction, inDesktopApp } from "@/lib/desktop-bridge";
 import type { Lang } from "@/lib/lang";
 import type { OpenAppAction } from "@/lib/tools/types";
+import { Magnetic, Panel } from "@/components/v6/hud";
 
 type Text = { kind: string; open: (n: string) => string; web: string; hint: string; site: string; elsewhere: string; nowhere: string; worksOn: string; ask: string; opened: string; notOpened: string };
 const TEXT: Record<Lang, Text> = {
@@ -23,14 +24,18 @@ const usePlatform = (): Platform | null =>
 /** Inside Aspire Desktop; false during SSR and hydration. */
 const useDesktop = () => useSyncExternalStore(noop, inDesktopApp, () => false);
 
-const BTN = "press inline-flex items-center justify-center gap-2 rounded-md px-4 font-medium focus-visible:outline-2 focus-visible:outline-accent";
+const BTN = "press hud-btn cd-wide";
 
 /**
  * "Open <app>": a big button for the app's own URL plus an "Open on the web" fallback. Never opens
  * anything by itself. Inside Aspire Desktop the big button asks the desktop, which opens it only after
  * the person allows it in its native dialog.
+ *
+ * An instrument panel: the kind in mono at the left of the header, the app name as the title, the
+ * target and the devices as mono lines, and the one orange button, which leans a few pixels toward
+ * the pointer. `index`: the index printed at the right of the header.
  */
-export function OpenAppCard({ action, lang }: { action: OpenAppAction; lang: Lang }) {
+export function OpenAppCard({ action, lang, index }: { action: OpenAppAction; lang: Lang; index?: string }) {
   const t = TEXT[lang] ?? TEXT.en;
   const platform = usePlatform();
   const desktop = useDesktop();
@@ -51,49 +56,51 @@ export function OpenAppCard({ action, lang }: { action: OpenAppAction; lang: Lan
   const elsewhere = platform !== null && !app.platforms.includes(platform) && !(platform === "mac" && app.mac);
 
   return (
-    <section className="hud flex min-w-0 flex-col gap-3 p-3 text-ink" aria-label={`${t.kind}: ${name}`}>
-      <header className="min-w-0">
-        <p className="text-label uppercase tracking-[0.12em] text-ink-muted">{t.kind}</p>
-        <p className="text-body font-medium [overflow-wrap:anywhere]">{name}</p>
+    <Panel label={t.kind} index={index} heading="h3" reveal scanKey={status === "opened"} aria-label={`${t.kind}: ${name}`} className="cd-chat">
+      <div className="min-w-0">
+        <p className="cd-title cd-wipe">{name}</p>
         {/* Never truncated: a number, @username or address baked into the link must stay visible. */}
-        {target && <p className="text-small text-ink-muted [overflow-wrap:anywhere]">{target}</p>}
-        <p className="text-small text-ink-muted">
+        {target && <p className="mt-1 font-mono text-copy text-ink [overflow-wrap:anywhere]">{target}</p>}
+        <p className="cd-caption mt-1">
           {t.worksOn}: {app.platforms.map((p) => PLATFORM_NAMES[p]).join(", ")}
         </p>
-      </header>
-      {viaDesktop ? (
-        <button
-          type="button"
-          disabled={status === "asking"}
-          onClick={() => {
-            setStatus("asking");
-            void desktopOpenAction(action)?.then((r) => setStatus(r.ok ? "opened" : "notOpened"));
-          }}
-          className={`${BTN} min-h-14 bg-accent text-body text-on-accent hover:opacity-90 disabled:opacity-60`}
-        >
-          <ExternalLink aria-hidden className="size-5" />
-          {t.open(name)}
-        </button>
-      ) : (
-        <a href={scheme} {...(site ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={`${BTN} min-h-14 bg-accent text-body text-on-accent hover:opacity-90`}>
-          <ExternalLink aria-hidden className="size-5" />
-          {t.open(name)}
-        </a>
-      )}
+      </div>
+      <Magnetic className="flex w-full">
+        {viaDesktop ? (
+          <button
+            type="button"
+            disabled={status === "asking"}
+            onClick={() => {
+              setStatus("asking");
+              void desktopOpenAction(action)?.then((r) => setStatus(r.ok ? "opened" : "notOpened"));
+            }}
+            className={BTN}
+            data-primary
+          >
+            <ExternalLink aria-hidden className="size-4 shrink-0" />
+            {t.open(name)}
+          </button>
+        ) : (
+          <a href={scheme} {...(site ? { target: "_blank", rel: "noopener noreferrer" } : {})} className={BTN} data-primary>
+            <ExternalLink aria-hidden className="size-4 shrink-0" />
+            {t.open(name)}
+          </a>
+        )}
+      </Magnetic>
       {web && (
-        <a href={web} target="_blank" rel="noopener noreferrer" className={`${BTN} min-h-12 border border-line-strong bg-panel-2 text-body text-ink hover:bg-panel-3`}>
-          <Globe aria-hidden className="size-5" />
+        <a href={web} target="_blank" rel="noopener noreferrer" className={BTN}>
+          <Globe aria-hidden className="size-4 shrink-0" />
           {t.web}
           <span className="sr-only"> ({new URL(web).host})</span>
         </a>
       )}
       {viaDesktop ? (
-        <p role="status" className="text-small text-ink-muted">
+        <p role="status" className="cd-note">
           {status === "opened" ? t.opened : status === "notOpened" ? t.notOpened : t.ask}
         </p>
       ) : (
-        <p className={`text-small ${elsewhere ? "text-warn" : "text-ink-muted"}`}>{elsewhere ? (web ? t.elsewhere : t.nowhere) : site ? t.site : t.hint}</p>
+        <p className={`cd-note ${elsewhere ? "text-warn" : ""}`}>{elsewhere ? (web ? t.elsewhere : t.nowhere) : site ? t.site : t.hint}</p>
       )}
-    </section>
+    </Panel>
   );
 }

@@ -1,0 +1,664 @@
+/*
+ * The cards of the signed-in app: traffic, transit and news on the overview, and the cards an
+ * answer brings into the chat (briefing, task, player, open app, message, call, calendar, map,
+ * weather). Each one is an instrument panel (components/v6/hud); this file holds only what a card
+ * adds to that panel: its dial, its figure, its rows.
+ *
+ * Rules sit in the components layer, so a Tailwind utility on the same element still wins. Every
+ * rule describes the card at rest. The few animations here run once, when the element appears, and
+ * end on that resting state; reduced motion and Calm mode cut them to nothing (app/globals.css).
+ * Only transform, opacity and stroke offsets move. Hover answers live in a fine-pointer query.
+ */
+@layer theme, base, components, utilities;
+
+@layer components {
+  /* ---------------------------------------------------------------- */
+  /* Shared pieces                                                     */
+  /* ---------------------------------------------------------------- */
+
+  /* A panel inside the chat column: a little tighter than one on the overview. */
+  .hud-panel.cd-chat {
+    gap: 0.75rem;
+    padding: 1rem;
+  }
+
+  /* A mono button drawn between square brackets. The brackets are decoration. */
+  .cd-bracket::before,
+  .cd-bracket::after {
+    color: var(--color-accent);
+    transition: color 180ms var(--ease-quart);
+    content: "[";
+    content: "[" / "";
+  }
+  .cd-bracket::after {
+    content: "]";
+    content: "]" / "";
+  }
+
+  /* A rolling figure inside a line of text: the digits pass through a window the height of the
+     line, so the ghosts never touch the rows above and below. Painting only: the baseline stays. */
+  .cd-window .hud-odo {
+    clip-path: inset(-0.12em -0.05em);
+  }
+
+  /* A caption or a name set as one mono line. */
+  .cd-caption {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+    overflow-wrap: anywhere;
+  }
+
+  /* A card's own title, in the sans. */
+  .cd-title {
+    font-family: var(--font-sans);
+    font-size: 1.375rem;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+  }
+
+  /* A title that is cut in, not faded in: the line opens from the left behind a solid orange bar,
+     and the bar then draws back to the right and leaves the words. Once, when the card arrives. At
+     rest the bar has no width, so the title is plain text wherever the animation does not run. */
+  .cd-wipe {
+    position: relative;
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    animation: cd-wipe-open 180ms cubic-bezier(0.215, 0.61, 0.355, 1) 240ms both;
+  }
+  .cd-wipe::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--color-accent);
+    transform: scaleX(0);
+    transform-origin: 100% 50%;
+    animation: cd-wipe-bar 180ms cubic-bezier(0.645, 0.045, 0.355, 1) 330ms both;
+    pointer-events: none;
+  }
+
+  /* A list of hairline rows: one line above the first row closes the box. */
+  .cd-rows {
+    border-top: 1px solid var(--color-hair);
+  }
+
+  /* A row that is one link or one button: letter, text, and a mark at the far right. */
+  .cd-row-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.625rem 0;
+    text-align: left;
+    color: var(--color-ink);
+  }
+  .cd-row-link > .hud-letter {
+    padding-top: 0.0625rem;
+  }
+  /* The mark at the end of a row (an arrow) leans the way the row leads. */
+  .cd-row-mark {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--color-ink-muted);
+    transition:
+      translate 200ms var(--ease-quart),
+      color 200ms var(--ease-quart);
+  }
+
+  /* An icon whose strokes draw themselves once, when it appears: a check after Copy, Sent, Added. */
+  /* The dash is longer than any stroke of a 24 unit icon, so at rest every stroke is whole. */
+  .cd-drawn :is(path, polyline, line) {
+    stroke-dasharray: 32;
+    animation: cd-check 360ms var(--ease-quart) both;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Traffic                                                           */
+  /* ---------------------------------------------------------------- */
+
+  .cd-traffic {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 2rem;
+  }
+  /* The dial: its arc is the congestion level, the level's word sits at the centre. */
+  .cd-dial {
+    flex-shrink: 0;
+    width: clamp(8.5rem, 34vw, 10.5rem);
+  }
+  .cd-dial-word {
+    display: block;
+    font-family: var(--font-sans);
+    font-size: clamp(1rem, 13cqi, 1.75rem);
+    font-weight: 500;
+    line-height: 0.95;
+    letter-spacing: -0.05em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  /* The step of the scale under the word (01 / 03). Decoration: the word says the level. */
+  .cd-dial-step {
+    display: block;
+    margin-top: 0.375rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink-muted);
+  }
+  .cd-dial-step > b {
+    font-weight: 400;
+    color: var(--color-accent);
+  }
+  .cd-traffic-facts {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .cd-traffic-roads {
+    flex: 1 1 18rem;
+    min-width: 0;
+  }
+  /* Each busy road carries its place in the order, in orange, before its name. */
+  .cd-roads {
+    counter-reset: cd-road;
+  }
+  .cd-roads > li {
+    counter-increment: cd-road;
+  }
+  .cd-roads > li > span:first-child::before {
+    margin-right: 0.625rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-accent);
+    content: counter(cd-road, decimal-leading-zero);
+    content: counter(cd-road, decimal-leading-zero) / "";
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Transit                                                           */
+  /* ---------------------------------------------------------------- */
+
+  /* The count of buses on the map: the panel's one big figure, its caption beside it. */
+  .cd-count-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    line-height: 0.9;
+  }
+  .cd-count {
+    font-family: var(--font-sans);
+    font-size: clamp(3.5rem, 6vw, 5.5rem);
+    font-weight: 500;
+    line-height: 0.9;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+  }
+  .cd-count-caption {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-bottom: 0.375rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+  }
+  /* The decision the card is built around: when to leave. */
+  .cd-leave {
+    margin: 0.5rem 0 0;
+    font-family: var(--font-sans);
+    font-size: 1.375rem;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    color: var(--color-ink);
+  }
+  .cd-arrivals {
+    margin-top: 0.75rem;
+  }
+  .cd-arrival {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 0;
+  }
+  /* The route number: a hairline box. A line's own colour, when it has one, is a bar at its left. */
+  .cd-route {
+    flex-shrink: 0;
+    min-width: 2.25rem;
+    padding: 0.125rem 0.375rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-xs);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.35;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+  }
+  .cd-minutes {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.375rem;
+    text-align: right;
+  }
+  .cd-minutes-figure {
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* News and briefing headlines                                       */
+  /* ---------------------------------------------------------------- */
+
+  .cd-news-text {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Chat cards                                                        */
+  /* ---------------------------------------------------------------- */
+
+  /* Code and drafts: a hairline well on the page's black. */
+  .cd-well {
+    border: 1px solid var(--color-hair);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg);
+  }
+  /* A field of a filled-in form, a day of a forecast: label left, value right, a hairline under. */
+  .cd-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.5rem 0;
+  }
+  @media (min-width: 40rem) {
+    .cd-field {
+      flex-direction: row;
+      gap: 1rem;
+    }
+  }
+  .cd-player {
+    display: block;
+    width: 100%;
+    border: 0;
+    border-radius: var(--radius-sm);
+    /* A player from another site keeps its own colours; the frame around it is ours. */
+    outline: 1px solid var(--color-hair);
+    outline-offset: -1px;
+  }
+  .cd-textarea {
+    width: 100%;
+    resize: none;
+    padding: 0.75rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    transition: border-color 180ms var(--ease-quart);
+  }
+  .cd-textarea:focus-visible {
+    border-color: var(--color-accent);
+  }
+  .cd-textarea:read-only {
+    color: var(--color-ink-muted);
+  }
+  /* A finished action (sent, added): the button rests as a hairline box with its drawn check. */
+  .hud-btn.cd-done {
+    border-color: var(--color-live);
+    background-color: transparent;
+    color: var(--color-live);
+    cursor: default;
+    /* One short flicker as the action lands, like a lamp coming on. */
+    animation: cd-flicker 100ms steps(1) both;
+  }
+  .hud-btn.cd-wide {
+    width: 100%;
+    min-height: 3.25rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    line-height: 1.3;
+  }
+  /* A note under a control: a warning or an error with its icon. */
+  .cd-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--color-ink-muted);
+  }
+
+  /* The weather card's own figure and its days. */
+  .cd-weather-now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.25rem 1rem;
+    margin: 0;
+    line-height: 0.9;
+  }
+  .cd-day {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+  }
+
+  /* The map card is one link. Its drawing is a graphite street plan with the route in orange. */
+  .hud-panel.cd-map {
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+    text-decoration: none;
+  }
+  .cd-map-art {
+    position: relative;
+    border-bottom: 1px solid var(--color-hair);
+    --hud-bracket-inset: 0.5rem;
+  }
+  .cd-map-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 1rem;
+  }
+  /* The route draws itself from the start to the pin, once. */
+  .cd-route-line {
+    stroke-dasharray: 1;
+    animation: cd-draw 900ms var(--ease-quart) 120ms both;
+  }
+  /* The pin drops onto its place as the line arrives. */
+  .cd-pin {
+    animation: cd-pin 420ms var(--ease-quart) 700ms both;
+  }
+
+  @keyframes cd-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  /* A phone shows two moving groups at a time: there the line draws and the title is cut in, and
+     the pin is simply in its place. */
+  @media (max-width: 47.99rem), (pointer: coarse) {
+    .cd-pin {
+      animation: none;
+    }
+  }
+
+  @keyframes cd-wipe-open {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  @keyframes cd-wipe-bar {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes cd-flicker {
+    0%,
+    40%,
+    80% {
+      opacity: 0.6;
+    }
+    20%,
+    60%,
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes cd-check {
+    from {
+      stroke-dashoffset: 32;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes cd-pin {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Pointer                                                           */
+  /* ---------------------------------------------------------------- */
+
+  @media (hover: hover) and (pointer: fine) {
+    .cd-bracket:hover::before,
+    .cd-bracket:hover::after {
+      color: currentColor;
+    }
+    :is(.hud-row, .cd-map):hover .cd-row-mark {
+      translate: 3px 0;
+      color: var(--color-accent);
+    }
+    /* The rows next to the one under the pointer step aside, the nearest furthest. The row itself
+       keeps its place up and down, so the pointer never loses it. */
+    .cd-shove > li:has(+ li:hover) {
+      translate: 0 -3px;
+    }
+    .cd-shove > li:hover + li {
+      translate: 0 3px;
+    }
+    .cd-shove > li:has(+ li + li:hover) {
+      translate: 0 -1.5px;
+    }
+    .cd-shove > li:hover + li + li {
+      translate: 0 1.5px;
+    }
+    /* The whole map card is the link, so its button answers the card's hover. */
+    .cd-map:hover .hud-btn[data-primary] {
+      border-color: var(--color-ink);
+      background-color: var(--color-ink);
+    }
+    .hud-btn.cd-done:hover {
+      border-color: var(--color-live);
+      background-color: transparent;
+      color: var(--color-live);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Preferences                                                       */
+  /* ---------------------------------------------------------------- */
+
+  /* Reduced motion or Calm mode: rows and marks do not travel. Colours may still change. */
+  @media (prefers-reduced-motion: reduce) {
+    .cd-row-mark,
+    .cd-shove > li {
+      transition: none;
+      translate: none !important;
+    }
+  }
+  :root[data-calm="true"] :is(.cd-row-mark, .cd-shove > li) {
+    transition: none;
+    translate: none !important;
+  }
+
+  @media (prefers-contrast: more) {
+    .cd-rows,
+    .cd-well,
+    .cd-map-art {
+      border-color: var(--color-line-strong);
+    }
+    .cd-route,
+    .cd-textarea {
+      border-color: var(--color-ink-muted);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .cd-rows,
+    .cd-well,
+    .cd-route,
+    .cd-textarea {
+      border-color: CanvasText;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lettered rows under the traffic panel                               */
+/* ------------------------------------------------------------------ */
+/* What the page puts under the traffic panel (parking, fuel) arrives as a short list of chips.
+   Here it is drawn as lettered hairline rows: A. B. in orange, the text in mono, the icon at the
+   far right, and the orange rule growing from the left under the pointer.
+
+   These rules are outside the layers on purpose. The list is built by the page with utility
+   classes (a wrapping row of chips), and a utility beats anything in the components layer; a rule
+   outside the layers beats both, which is what redrawing a list made elsewhere needs. They apply
+   only while that list is made of chips, so a page that draws its own rows is left alone. */
+.cd-lettered > ul:has(> li > .v6-chip) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0 1.5rem;
+  border-top: 1px solid var(--color-hair);
+  counter-reset: cd-letter;
+}
+.cd-lettered > ul > li:has(> .v6-chip) {
+  position: relative;
+  max-width: none;
+  border-bottom: 1px solid var(--color-hair);
+  counter-increment: cd-letter;
+  transition: translate 200ms var(--ease-quart);
+}
+.cd-lettered > ul > li > .v6-chip {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  max-width: none;
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  white-space: normal;
+  overflow: visible;
+}
+.cd-lettered > ul > li > .v6-chip::before {
+  flex-shrink: 0;
+  margin-right: 0.25rem;
+  color: var(--color-accent);
+  content: counter(cd-letter, upper-alpha) ".";
+  content: counter(cd-letter, upper-alpha) "." / "";
+}
+.cd-lettered > ul > li > .v6-chip > svg {
+  order: 2;
+  margin-left: auto;
+  color: var(--color-ink-muted);
+}
+.cd-lettered > ul > li > .v6-chip > .truncate {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.cd-lettered > ul > li:has(> .v6-chip)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background-color: var(--color-accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 240ms var(--ease-quart);
+  pointer-events: none;
+}
+.cd-lettered > ul > li:has(> .v6-chip):focus-within::after {
+  transform: scaleX(1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cd-lettered > ul > li:has(> .v6-chip):hover {
+    translate: 4px 0;
+  }
+  .cd-lettered > ul > li:has(> .v6-chip):hover::after {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-lettered > ul > li {
+    transition: none;
+    translate: none !important;
+  }
+  .cd-lettered > ul > li::after {
+    transition: none;
+  }
+}
+:root[data-calm="true"] .cd-lettered > ul > li {
+  transition: none;
+  translate: none !important;
+}
+:root[data-calm="true"] .cd-lettered > ul > li::after {
+  transition: none;
+}
+@media (prefers-contrast: more) {
+  .cd-lettered > ul:has(> li > .v6-chip),
+  .cd-lettered > ul > li:has(> .v6-chip) {
+    border-color: var(--color-line-strong);
+  }
+}
+@media (forced-colors: active) {
+  .cd-lettered > ul:has(> li > .v6-chip),
+  .cd-lettered > ul > li:has(> .v6-chip) {
+    border-color: CanvasText;
+  }
+  .cd-lettered > ul > li::after {
+    background-color: Highlight;
+  }
+}

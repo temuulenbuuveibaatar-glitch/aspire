@@ -1,5 +1,11 @@
 "use client";
 
+// The cards an answer brings into the chat for an action: a message to send, a number to call, a
+// calendar entry, a map link, the numbers behind a weather answer. Each is an instrument panel
+// (components/v6/hud): a mono name at the left of its header, one subject, one orange control.
+// A card wipes in once when it arrives, its title is uncovered by an orange bar, and a finished
+// action answers with a drawn check and a scan line across the panel.
+
 import {
   ArrowUpRight,
   Bike,
@@ -34,6 +40,7 @@ import type { Channel, ClientAction } from "@/lib/tools/types";
 import { UI } from "@/lib/ui-text";
 import { isAllowedWebhook } from "@/lib/webhooks";
 import { temp } from "@/lib/utils";
+import { Brackets, Odometer, Panel } from "@/components/v6/hud";
 
 type T = (typeof UI)["en"];
 type Card = Extract<ClientAction, { type: "message" | "call" | "calendar" | "map" | "weather" }>;
@@ -139,44 +146,48 @@ export const isCard = (a: ClientAction): a is Card =>
   (a.type === "map" && isGoogleMapsUrl(a.url)) ||
   (a.type === "weather" && typeof a.tempC === "number" && Number.isFinite(a.tempC));
 
-const shell = "panel rounded-lg p-5";
-const primary =
-  "press inline-flex min-h-14 items-center justify-center gap-2 rounded-md bg-accent px-6 text-body font-semibold text-on-accent hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60";
-const callButton =
-  "press inline-flex min-h-14 items-center justify-center gap-2 rounded-md bg-success px-6 text-body font-semibold text-on-accent [overflow-wrap:anywhere] hover:bg-success/90 focus-visible:outline-ink";
-const secondary =
-  "press inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-line-strong bg-panel-2 px-5 text-body font-medium text-ink hover:bg-panel-3";
-const iconTile = "grid size-12 shrink-0 place-items-center rounded-md border border-line bg-panel-2 text-accent";
+// The rectangular mono button of the instrument look. `data-primary` on the element makes it the
+// card's one orange control; without it the button is a hairline box.
+const button = "press hud-btn";
+const wide = "press hud-btn cd-wide";
 
 export function ActionCard({
   action,
   t,
   webhooks,
   onOpenConnections,
+  index,
 }: {
   action: Card;
   t: T;
   webhooks: { discord?: string; slack?: string };
   onOpenConnections: () => void;
+  /** The panel's index as printed at the right of its header. */
+  index?: string;
 }) {
   if (action.type === "call") {
     return (
-      <div className={shell}>
-        <a href={telUrl(action.number)} className={`${callButton} w-full`}>
-          <Phone className="size-6 shrink-0" aria-hidden /> {t.call}: {action.label || action.number}
+      <Panel label={t.call} index={index} heading="h3" reveal className="cd-chat">
+        {/* The header already says "Call": the button shows who, and still reads "Call: who" aloud. */}
+        <a href={telUrl(action.number)} className={wide} data-primary>
+          <Phone className="size-5 shrink-0" aria-hidden />
+          <span>
+            <span className="sr-only">{t.call}: </span>
+            {action.label || action.number}
+          </span>
         </a>
         {!action.known && (
-          <p className="mt-3 flex items-start gap-2 text-small text-signal">
+          <p className="cd-note text-signal">
             <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden /> {t.newNumber}
           </p>
         )}
-      </div>
+      </Panel>
     );
   }
-  if (action.type === "calendar") return <CalendarCard action={action} t={t} />;
-  if (action.type === "map") return <MapCard action={action} t={t} />;
-  if (action.type === "weather") return <WeatherCard action={action} t={t} />;
-  return <MessageCard action={action} t={t} webhooks={webhooks} onOpenConnections={onOpenConnections} />;
+  if (action.type === "calendar") return <CalendarCard action={action} t={t} index={index} />;
+  if (action.type === "map") return <MapCard action={action} t={t} index={index} />;
+  if (action.type === "weather") return <WeatherCard action={action} t={t} index={index} />;
+  return <MessageCard action={action} t={t} webhooks={webhooks} onOpenConnections={onOpenConnections} index={index} />;
 }
 
 // ---- Calendar card ------------------------------------------------------------------------------
@@ -190,7 +201,7 @@ const CAL_TEXT: Record<Lang, { adding: string; added: string; failed: string; no
 };
 
 /** Saves straight to Google Calendar when it is connected; otherwise (or on 403) the plain link. */
-function CalendarCard({ action, t }: { action: Extract<Card, { type: "calendar" }>; t: T }) {
+function CalendarCard({ action, t, index }: { action: Extract<Card, { type: "calendar" }>; t: T; index?: string }) {
   const lang = langOf(t);
   const c = CAL_TEXT[lang];
   const { user } = useUser();
@@ -215,25 +226,22 @@ function CalendarCard({ action, t }: { action: Extract<Card, { type: "calendar" 
   };
 
   return (
-    <div className={shell}>
-      <div className="flex items-start gap-3">
-        <span className={iconTile} aria-hidden>
-          <CalendarPlus className="size-6" />
-        </span>
-        <div className="min-w-0 pt-0.5">
-          <p className="text-body font-semibold text-ink [overflow-wrap:anywhere]">{action.title}</p>
-          {when && (
-            <p className="num text-small text-ink-muted">
-              <time dateTime={start.toISOString()}>{when}</time>
-            </p>
-          )}
-        </div>
-      </div>
+    // The date is the panel's name, in mono; the entry's title is its subject. Without a usable
+    // date the title names the panel, so it is not printed twice.
+    <Panel
+      label={when ? <time dateTime={start.toISOString()}>{when}</time> : action.title}
+      index={index}
+      heading="h3"
+      reveal
+      scanKey={status === "added"}
+      className="cd-chat"
+    >
+      {when && <p className="cd-title cd-wipe">{action.title}</p>}
       <p className="sr-only" role="status">
         {status === "added" ? c.added : status === "adding" ? c.adding : ""}
       </p>
       {(status === "failed" || status === "unlinked") && (
-        <p className={`mt-3 flex items-start gap-2 text-small ${status === "failed" ? "text-danger" : "text-signal"}`} role="alert">
+        <p className={`cd-note ${status === "failed" ? "text-danger" : "text-signal"}`} role="alert">
           <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden /> {status === "failed" ? c.failed : c.notLinked}
         </p>
       )}
@@ -245,14 +253,11 @@ function CalendarCard({ action, t }: { action: Extract<Card, { type: "calendar" 
             if (!locked) void add();
           }}
           aria-disabled={locked || undefined}
-          className={
-            status === "added"
-              ? "mt-4 inline-flex min-h-14 w-full cursor-default items-center justify-center gap-2 rounded-md border border-success/40 bg-success/10 px-5 text-body font-semibold text-success"
-              : `${primary} mt-4 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-60`
-          }
+          data-primary={status === "added" ? undefined : true}
+          className={status === "added" ? "hud-btn cd-wide cd-done" : `${wide} aria-disabled:cursor-not-allowed`}
         >
           {status === "added" ? (
-            <Check className="size-6" aria-hidden />
+            <Check className="cd-drawn size-5" aria-hidden />
           ) : status === "adding" ? (
             <LoaderCircle className={still ? "size-5" : "size-5 animate-spin"} aria-hidden />
           ) : status === "failed" ? (
@@ -264,12 +269,12 @@ function CalendarCard({ action, t }: { action: Extract<Card, { type: "calendar" 
         </button>
       ) : (
         isHttps(action.url) && (
-          <a href={action.url} target="_blank" rel="noopener noreferrer" className={`${secondary} mt-4 w-full`}>
+          <a href={action.url} target="_blank" rel="noopener noreferrer" className={wide}>
             <CalendarPlus className="size-5" aria-hidden /> {t.addCalendar}
           </a>
         )
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -329,9 +334,10 @@ function MapArt({ seed, info }: { seed: number; info: MapInfo }) {
 
   return (
     <svg viewBox="0 0 400 140" preserveAspectRatio="xMidYMid slice" className="block h-36 w-full" aria-hidden focusable="false">
-      <rect width="400" height="140" className="fill-panel-2" />
+      {/* A graphite plan: the page's black, blocks one step up, streets as hairlines. */}
+      <rect width="400" height="140" className="fill-bg" />
       {blocks.map((b, i) => (
-        <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx="4" className="fill-panel-3" opacity={0.7} />
+        <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx="1" className="fill-surface-2" opacity={0.9} />
       ))}
       {cols.map((x, i) => (
         <line key={`c${i}`} x1={x} y1="0" x2={x} y2="140" className="stroke-line" strokeWidth={i % 4 === 1 ? 5 : 1.5} />
@@ -341,16 +347,14 @@ function MapArt({ seed, info }: { seed: number; info: MapInfo }) {
       ))}
       {info.kind === "route" ? (
         <>
-          <path d={route.d} fill="none" className="stroke-accent" strokeOpacity={0.22} strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
-          <path
-            d={route.d}
-            fill="none"
-            className="stroke-accent"
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeDasharray={walking ? "2 9" : undefined}
-          />
+          {/* The route draws itself once, from the start to the pin. A walking route is dotted, so
+              only the wide band under it draws; the dots are simply there. */}
+          <path d={route.d} pathLength={1} fill="none" className="cd-route-line stroke-accent" strokeOpacity={0.22} strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
+          {walking ? (
+            <path d={route.d} fill="none" className="stroke-accent" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="2 9" />
+          ) : (
+            <path d={route.d} pathLength={1} fill="none" className="cd-route-line stroke-accent" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          )}
           <circle cx={route.from[0]} cy={route.from[1]} r="7" className="fill-bg stroke-accent" strokeWidth="3.5" />
         </>
       ) : (
@@ -361,15 +365,17 @@ function MapArt({ seed, info }: { seed: number; info: MapInfo }) {
       )}
       {/* Destination pin */}
       <g transform={`translate(${dxp} ${dyp})`}>
-        <ellipse cx="0" cy="4" rx="7" ry="2.5" className="fill-bg" opacity={0.6} />
-        <path d="M0 2 C-9 -8 -12 -13 -12 -19 A12 12 0 0 1 12 -19 C12 -13 9 -8 0 2 Z" className="fill-accent stroke-bg" strokeWidth="2" />
-        <circle cx="0" cy="-19" r="4.5" className="fill-bg" />
+        {/* The pin drops onto its place as the line arrives. */}
+        <g className="cd-pin">
+          <path d="M0 2 C-9 -8 -12 -13 -12 -19 A12 12 0 0 1 12 -19 C12 -13 9 -8 0 2 Z" className="fill-accent stroke-bg" strokeWidth="2" />
+          <circle cx="0" cy="-19" r="4.5" className="fill-bg" />
+        </g>
       </g>
     </svg>
   );
 }
 
-function MapCard({ action, t }: { action: Extract<Card, { type: "map" }>; t: T }) {
+function MapCard({ action, t, index }: { action: Extract<Card, { type: "map" }>; t: T; index?: string }) {
   const lang = langOf(t);
   const m = MAP_TEXT[lang];
   const still = useStillMotion();
@@ -384,31 +390,44 @@ function MapCard({ action, t }: { action: Extract<Card, { type: "map" }>; t: T }
       target="_blank"
       rel="noopener noreferrer"
       lang={HTML_LANG[lang]}
-      className="press group panel block overflow-hidden rounded-lg p-0 hover:border-line-strong"
+      // The whole card is one link, so it is the panel's box itself and not a section with a link inside.
+      className="press group hud-panel cd-map"
     >
-      <div className="relative">
+      <div className="cd-map-art">
         <MapArt seed={seedOf(action.title)} info={info} />
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-b from-transparent to-[rgb(11_18_32/0.88)] opaque:to-panel" />
+        <Brackets />
       </div>
-      <div className="px-5 pt-3 pb-5">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-label tracking-[0.08em] text-ink-faint uppercase">{info.kind === "route" ? m.directions : m.place}</p>
-          {ModeIcon && modeWord && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel-2 px-3 py-0.5 text-small font-medium text-ink">
-              <ModeIcon className="size-4 text-accent" aria-hidden /> {modeWord}
+      <div className="cd-map-body">
+        <div className="hud-panel-head">
+          <p className="hud-label">
+            <span aria-hidden className="hud-slash">
+              {"//"}
             </span>
-          )}
+            <span className="hud-label-text">{info.kind === "route" ? m.directions : m.place}</span>
+          </p>
+          <div className="hud-panel-tools">
+            {ModeIcon && modeWord && (
+              <span className="hud-tag">
+                <ModeIcon className="size-3.5" aria-hidden /> {modeWord}
+              </span>
+            )}
+            {index && (
+              <span aria-hidden className="hud-index">
+                {index}
+              </span>
+            )}
+          </div>
         </div>
-        <p className="mt-1 text-lead font-semibold text-ink [overflow-wrap:anywhere]">{action.title}</p>
+        <p className="cd-title cd-wipe">{action.title}</p>
         {from && (
-          <p className="mt-2 flex items-start gap-2 text-small text-ink-muted">
-            <Navigation className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
-            <span className="[overflow-wrap:anywhere]">
+          <p className="cd-caption flex items-start gap-2">
+            <Navigation className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden />
+            <span>
               {m.from}: {from}
             </span>
           </p>
         )}
-        <span className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-md bg-accent px-5 text-body font-semibold text-on-accent transition-colors group-hover:bg-accent/90">
+        <span className="hud-btn cd-wide mt-2" data-primary>
           <MapPin className="size-5 shrink-0" aria-hidden />
           {t.openMaps}
           <ArrowUpRight
@@ -431,11 +450,13 @@ function MessageCard({
   t,
   webhooks,
   onOpenConnections,
+  index,
 }: {
   action: Extract<Card, { type: "message" }>;
   t: T;
   webhooks: { discord?: string; slack?: string };
   onOpenConnections: () => void;
+  index?: string;
 }) {
   const [text, setText] = useState(action.text);
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "failed">("idle");
@@ -467,35 +488,32 @@ function MessageCard({
   const stateKey = status === "sent" ? "sent" : status === "sending" ? "sending" : status === "failed" ? "failed" : "idle";
 
   return (
-    <div className={shell}>
-      <div className="mb-3 flex items-center gap-3">
-        <span className={iconTile} aria-hidden>
-          <Icon className="size-6" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-body font-semibold text-ink">{name}</p>
-          {action.to && (
-            <p className="text-small text-ink-muted [overflow-wrap:anywhere]">
-              {t.to}: {action.to}
-            </p>
-          )}
-        </div>
-      </div>
-      {action.subject && <p className="mb-2 text-body font-semibold text-ink [overflow-wrap:anywhere]">{action.subject}</p>}
+    // The channel names the panel; one scan line crosses it when the message has gone out.
+    <Panel label={name} index={index} heading="h3" reveal scanKey={status === "sent"} className="cd-chat">
+      {action.to && (
+        <p className="cd-caption flex items-start gap-2">
+          <Icon className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden />
+          <span>
+            {/* An address or a user name keeps its own letter case: capitals would change what it says. */}
+            {t.to}: <span className="tracking-normal normal-case">{action.to}</span>
+          </span>
+        </p>
+      )}
+      {action.subject && <p className="cd-title cd-wipe">{action.subject}</p>}
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         readOnly={status === "sending" || status === "sent"}
         rows={Math.min(6, Math.max(2, Math.ceil(text.length / 40)))}
         aria-label={name}
-        className="w-full resize-none rounded-md border border-line-strong bg-panel-2 p-3.5 text-body text-ink placeholder:text-ink-faint focus-visible:border-accent read-only:text-ink-muted"
+        className="cd-textarea text-body placeholder:text-ink-faint"
       />
       {/* One persistent live region: a role=status that mounts with its text is often not announced. */}
       <p className="sr-only" role="status">
         {status === "sent" ? t.sent : status === "sending" ? t.sending : ""}
       </p>
       {/* `relative`: popLayout pops the exiting element out with absolute positioning. */}
-      <div className="relative mt-4 flex flex-wrap gap-2">
+      <div className="relative flex flex-wrap gap-2">
         {(action.channel === "discord" || action.channel === "slack") &&
           (webhook && isAllowedWebhook(action.channel, webhook) ? (
             <button
@@ -504,16 +522,13 @@ function MessageCard({
                 if (!locked) void send();
               }}
               aria-disabled={locked || undefined}
-              className={
-                status === "sent"
-                  ? "inline-flex min-h-14 cursor-default items-center gap-2 rounded-md border border-success/40 bg-success/10 px-5 text-body font-semibold text-success"
-                  : `${primary} aria-disabled:cursor-not-allowed aria-disabled:opacity-60`
-              }
+              data-primary={status === "sent" ? undefined : true}
+              className={status === "sent" ? "hud-btn cd-done" : `${button} aria-disabled:cursor-not-allowed`}
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span key={stateKey} {...swap} className="inline-flex items-center gap-2">
                   {status === "sent" ? (
-                    <Check className="size-6" aria-hidden />
+                    <Check className="cd-drawn size-5" aria-hidden />
                   ) : status === "sending" ? (
                     <LoaderCircle className={still ? "size-5" : "size-5 animate-spin"} aria-hidden />
                   ) : status === "failed" ? (
@@ -526,19 +541,19 @@ function MessageCard({
               </AnimatePresence>
             </button>
           ) : (
-            <button type="button" onClick={onOpenConnections} className={secondary}>
+            <button type="button" onClick={onOpenConnections} className={button}>
               {t.connections}
-              <ChevronRight className="size-5 text-ink-muted" aria-hidden />
+              <ChevronRight className="size-4" aria-hidden />
               {name}
             </button>
           ))}
         {action.channel === "telegram" && (
-          <a href={telegramShareUrl(text)} target="_blank" rel="noopener noreferrer" className={primary}>
+          <a href={telegramShareUrl(text)} target="_blank" rel="noopener noreferrer" className={button} data-primary>
             <Send className="size-5" aria-hidden /> {t.shareTelegram}
           </a>
         )}
         {action.channel === "sms" && (
-          <a href={smsUrl(action.to, text)} className={primary}>
+          <a href={smsUrl(action.to, text)} className={button} data-primary>
             <MessageSquareText className="size-5" aria-hidden /> {t.openSms}
           </a>
         )}
@@ -548,28 +563,29 @@ function MessageCard({
               href={gmailComposeUrl(action.to, action.subject, text)}
               target="_blank"
               rel="noopener noreferrer"
-              className={primary}
+              className={button}
+              data-primary
             >
               <Mail className="size-5" aria-hidden /> {t.openGmail}
             </a>
-            <a href={mailtoUrl(action.to, action.subject, text)} className={secondary}>
+            <a href={mailtoUrl(action.to, action.subject, text)} className={button}>
               <ExternalLink className="size-5" aria-hidden /> {t.otherMail}
             </a>
           </>
         )}
       </div>
       {status === "failed" && (
-        <p className="mt-3 flex items-start gap-2 text-small text-danger" role="alert">
+        <p className="cd-note text-danger" role="alert">
           <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden /> {t.sendFailed}
         </p>
       )}
-    </div>
+    </Panel>
   );
 }
 
 // ---- Weather card: the numbers behind a spoken weather answer ---------------------------------
 
-function WeatherCard({ action, t }: { action: Extract<Card, { type: "weather" }>; t: T }) {
+function WeatherCard({ action, t, index }: { action: Extract<Card, { type: "weather" }>; t: T; index?: string }) {
   const [prefs] = useDisplayPrefs();
   const deg = (c: number) => temp(c, isImperial(prefs.units), false);
   if (typeof action.tempC !== "number" || !Number.isFinite(action.tempC)) return null;
@@ -579,27 +595,32 @@ function WeatherCard({ action, t }: { action: Extract<Card, { type: "weather" }>
   const day = (iso: string, i: number) =>
     i === 0 ? t.hud.today : new Date(`${iso}T12:00:00Z`).toLocaleDateString(HTML_LANG[lang], { weekday: "short", timeZone: "UTC" });
   return (
-    <div className={shell}>
-      <p className="text-label tracking-[0.12em] text-ink-muted uppercase [overflow-wrap:anywhere]">{action.place}</p>
-      <p className="mt-1 flex flex-wrap items-baseline gap-x-4">
-        <span className="font-mono text-value tabular-nums text-ink">{deg(action.tempC)}</span>
-        <span className="text-lead text-ink">{name(action.kind)}</span>
+    // The place names the panel. The temperature is its one figure and rolls in as the card arrives;
+    // the days are hairline rows, low and high in mono.
+    <Panel label={action.place} index={index} heading="h3" reveal className="cd-chat">
+      <p className="cd-weather-now">
+        <Odometer value={deg(action.tempC)} rollOnMount className="hud-figure" />
+        <span className="cd-title">{name(action.kind)}</span>
       </p>
-      {typeof action.feelsC === "number" && <p className="text-body text-ink-muted">{t.hud.feels.replace("{t}", deg(action.feelsC))}</p>}
+      {typeof action.feelsC === "number" && (
+        <p className="hud-readout" data-muted>
+          {t.hud.feels.replace("{t}", deg(action.feelsC))}
+        </p>
+      )}
       {days.length > 0 && (
-        <ul className="mt-3 divide-y divide-line">
+        <ul className="cd-rows">
           {days.map((d, i) => (
-            <li key={d.date} className="flex min-h-12 items-center justify-between gap-3 text-body">
-              <span className="text-ink">
-                {day(d.date, i)} <span className="text-ink-muted">{name(d.kind)}</span>
+            <li key={d.date} className="hud-row cd-day">
+              <span className="min-w-0 text-copy text-ink">
+                <span className="readout text-readout">{day(d.date, i)}</span> <span className="text-ink-muted">{name(d.kind)}</span>
               </span>
-              <span className="font-mono tabular-nums text-ink">
+              <span className="shrink-0 font-mono text-copy tabular-nums text-ink">
                 {deg(d.minC)} / {deg(d.maxC)}
               </span>
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </Panel>
   );
 }

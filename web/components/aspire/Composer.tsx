@@ -1,12 +1,18 @@
 "use client";
 
-// Composer (design spec v3, section 10.3): the fixed-bottom text box with ONE 56px primary
+// Composer (design spec v3, section 10.3): the text box, drawn as a command line, with ONE primary
 // button that morphs between Mic (empty draft), Send (text present) and Stop (listening or
 // speaking). Presentational only: the shell (Assistant.tsx) owns the draft, the phase and the
 // audio; this component just renders them and reports intent through callbacks.
+//
+// The box is a solid hairline frame: an orange prompt mark, the input, a square camera button and
+// the orange microphone. Under the input runs a row of thin bars. At rest it is a baseline of ticks;
+// while the microphone is open it follows the microphone, and while Aspire speaks it follows the
+// voice. While listening a short orange dash also travels round the frame. Nothing here is tied to
+// a key press: typing changes the text and nothing else.
 
 import { ArrowUp, Camera, LoaderCircle, Mic, Square } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useMotionValue } from "motion/react";
 import {
   useCallback,
   useEffect,
@@ -15,7 +21,9 @@ import {
   useState,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
+import { Bars, Magnetic } from "@/components/v6/hud";
 import { useStill } from "@/lib/display-prefs";
 import { LANG_NAMES, type Lang } from "@/lib/lang";
 import { downscalePhoto } from "@/lib/photo";
@@ -56,7 +64,7 @@ export interface ComposerProps {
    * stops recording while listening, stops playback while speaking. Never called while thinking.
    */
   onMic: () => void;
-  /** Live microphone level getter, 0..1 (same getter the orb uses). Drives the waveform. */
+  /** Live level getter, 0..1 (same getter the orb uses): the microphone while listening, the voice while speaking. Drives the bars. */
   level?: () => number;
   /** UI language: picks the strings and the 2-letter tag shown while listening. */
   lang: Lang;
@@ -238,6 +246,7 @@ export function Composer({
   }, [fit]);
 
   const file = useRef<HTMLInputElement | null>(null);
+  const meterRow = useRef<HTMLDivElement | null>(null);
   const pickPhoto = async (f: File | undefined) => {
     if (!f || !onPhoto || phase !== "idle") return;
     const text = draft.trim() || L.photoPrompt;
@@ -268,22 +277,21 @@ export function Composer({
           e.preventDefault();
           submit();
         }}
-        className={cn(
-          "panel flex flex-col gap-1 rounded-xl p-2 pl-4",
-          "has-[textarea:focus-visible]:outline-3 has-[textarea:focus-visible]:outline-offset-3 has-[textarea:focus-visible]:outline-accent",
-        )}
+        data-phase={phase}
+        className="ag-cmd has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-accent"
       >
-        {listening && (
-          <div className="flex items-center gap-3 pt-1 text-small text-ink-muted">
-            <span className="rounded-sm border border-line-strong px-2 font-display leading-6 font-medium tracking-[0.08em] text-ink">
-              {tag}
-            </span>
-            <Elapsed />
-            {level && (still ? <LevelBar level={level} /> : <Waveform level={level} />)}
-          </div>
-        )}
+        {/* The dash that travels round the frame while the microphone is open. Out of sight otherwise. */}
+        <span aria-hidden className="ag-dash">
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
 
-        <div className="flex items-end gap-2">
+        <div className="ag-cmd-row">
+          <span aria-hidden className="ag-mark">
+            &gt;
+          </span>
           <textarea
             ref={attach}
             value={shown}
@@ -302,7 +310,8 @@ export function Composer({
             placeholder={listening ? L.listening : L.placeholder}
             aria-label={listening ? L.listening : L.placeholder}
             className={cn(
-              "min-h-14 flex-1 resize-none overflow-y-auto bg-transparent py-3.5 text-body outline-none placeholder:text-ink-faint focus-visible:outline-none",
+              // The frame shows the focus (its outline and its orange edge), so the box itself draws none.
+              "min-h-12 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-body outline-none focus-visible:shadow-none focus-visible:outline-none",
               listening ? "text-ink-muted" : "text-ink",
             )}
           />
@@ -321,65 +330,54 @@ export function Composer({
                   e.target.value = "";
                 }}
               />
-              <button
-                type="button"
-                onClick={() => file.current?.click()}
-                disabled={phase !== "idle"}
-                aria-label={L.photo}
-                title={L.photo}
-                className="press grid size-14 shrink-0 place-items-center rounded-full border border-line-strong bg-panel-3 text-accent disabled:opacity-60"
-              >
-                <Camera aria-hidden className="size-6" />
+              <button type="button" onClick={() => file.current?.click()} disabled={phase !== "idle"} aria-label={L.photo} title={L.photo} data-square className="hud-btn ag-photo shrink-0">
+                <Camera aria-hidden className="size-5" />
               </button>
             </>
           )}
 
-          <button
-            id="aspire-mic"
-            type={mode === "send" ? "submit" : "button"}
-            onClick={mode === "send" ? undefined : press}
-            aria-label={label}
-            aria-disabled={mode === "busy" || undefined}
-            className={cn(
-              "press relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-full",
-              accentFill ? "focus-visible:outline-ink" : "focus-visible:outline-accent",
-              mode === "busy" && "cursor-default active:scale-100",
-            )}
-          >
-            {/* Two fills crossfaded by opacity (never animate background-color). */}
-            <span
-              aria-hidden
-              className={cn(
-                "absolute inset-0 rounded-full bg-accent transition-opacity duration-200 motion-reduce:duration-150 calm:duration-150",
-                accentFill ? "opacity-100" : "opacity-0",
-              )}
-            />
-            <span
-              aria-hidden
-              className={cn(
-                "absolute inset-0 rounded-full border border-line-strong bg-panel-3 transition-opacity duration-200 motion-reduce:duration-150 calm:duration-150",
-                accentFill ? "opacity-0" : "opacity-100",
-              )}
-            />
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
-                key={mode}
-                aria-hidden
-                initial={iconIn}
-                animate={{ opacity: 1, scale: 1, transition: still ? CALM : SPRING }}
-                exit={iconOut}
-                className={cn(
-                  "relative grid place-items-center",
-                  accentFill ? "text-on-accent" : mode === "busy" ? "text-ink-muted" : "text-accent",
-                )}
-              >
-                {mode === "mic" && <Mic className="size-6" strokeWidth={2.25} />}
-                {mode === "send" && <ArrowUp className="size-6" strokeWidth={2.5} />}
-                {mode === "stop" && <Square className="size-5 fill-current" />}
-                {mode === "busy" && <LoaderCircle className="size-6" />}
-              </motion.span>
-            </AnimatePresence>
-          </button>
+          {/* The one orange control leans a few pixels toward a mouse pointer; a finger never moves it. */}
+          <Magnetic className="shrink-0">
+            <button
+              id="aspire-mic"
+              type={mode === "send" ? "submit" : "button"}
+              onClick={mode === "send" ? undefined : press}
+              aria-label={label}
+              aria-disabled={mode === "busy" || undefined}
+              className={cn("ag-mic", accentFill ? "focus-visible:outline-ink" : "focus-visible:outline-accent")}
+            >
+              {/* Two fills crossfaded by opacity (never animate background-color between states). */}
+              <span aria-hidden data-fill="accent" data-on={accentFill || undefined} className="ag-mic-fill" />
+              <span aria-hidden data-fill="line" data-on={!accentFill || undefined} className="ag-mic-fill" />
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.span
+                  key={mode}
+                  aria-hidden
+                  initial={iconIn}
+                  animate={{ opacity: 1, scale: 1, transition: still ? CALM : SPRING }}
+                  exit={iconOut}
+                  className={cn("relative grid place-items-center", accentFill ? "text-on-accent" : mode === "busy" ? "text-ink-muted" : "text-accent")}
+                >
+                  {mode === "mic" && <Mic className="size-6" strokeWidth={2.25} />}
+                  {mode === "send" && <ArrowUp className="size-6" strokeWidth={2.5} />}
+                  {mode === "stop" && <Square className="size-5 fill-current" />}
+                  {mode === "busy" && <LoaderCircle className="size-6" />}
+                </motion.span>
+              </AnimatePresence>
+            </button>
+          </Magnetic>
+        </div>
+
+        <div ref={meterRow} className="ag-cmd-meter">
+          <Meter level={level} phase={phase} still={still} row={meterRow} />
+          {listening && (
+            <span className="ag-cmd-readout">
+              <span className="ag-lang">{tag}</span>
+              <Elapsed />
+              {/* Motion off: the bars rest, so a plain stepped bar shows that the microphone hears. */}
+              {level && still && <LevelBar level={level} />}
+            </span>
+          )}
         </div>
       </form>
     </div>
@@ -399,7 +397,7 @@ function Elapsed() {
   const mm = String(Math.floor(secs / 60)).padStart(2, "0");
   const ss = String(secs % 60).padStart(2, "0");
   return (
-    <span className="font-display tabular-nums text-ink-muted">
+    <span>
       {mm}:{ss}
     </span>
   );
@@ -413,47 +411,56 @@ function useLatest<T>(value: T) {
   return ref;
 }
 
-/** 24px canvas waveform from the real AnalyserNode level (history of bars, DPR capped at 2). */
-function Waveform({ level }: { level: () => number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const get = useLatest(level);
+/** How long a speaking voice may read as silent before the row stops trusting the level. */
+const SILENT_MS = 700;
 
+/**
+ * The row of bars under the input. One motion value carries the level; the bars follow it by
+ * transform, so React renders nothing while it moves. The level is read about thirty times a
+ * second, and only while listening or speaking: at rest and while thinking no loop runs.
+ *
+ * Listening follows the microphone. Speaking follows the voice, when the device can measure it;
+ * where it cannot (no Web Audio) the getter stays at zero, and the row breathes on a stylesheet
+ * pattern instead, so the state still shows. With motion off the bars rest.
+ */
+function Meter({ level, phase, still, row }: { level?: () => number; phase: ComposerPhase; still: boolean; row: RefObject<HTMLDivElement | null> }) {
+  const value = useMotionValue(0);
+  const get = useLatest(level);
+  const live = !still && (phase === "listening" || phase === "speaking");
+  const speaking = phase === "speaking";
   useEffect(() => {
-    const c = canvas.current;
-    const ctx = c?.getContext("2d");
-    if (!c || !ctx) return;
-    const W = 96;
-    const H = 24;
-    const BAR = 3;
-    const GAP = 2;
-    const N = Math.floor((W + GAP) / (BAR + GAP));
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    c.width = W * dpr;
-    c.height = H * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const color = getComputedStyle(c).color || "#fc4f00";
-    const hist: number[] = Array.from({ length: N }, () => 0);
+    const host = row.current;
+    if (!live) return;
     let raf = 0;
     let last = 0;
-
-    const draw = (t: number) => {
-      raf = requestAnimationFrame(draw);
-      if (t - last < 50) return; // about 20 samples a second
-      last = t;
-      hist.shift();
-      hist.push(readLevel(get.current));
-      ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = color;
-      for (let i = 0; i < N; i++) {
-        const h = Math.max(2, hist[i] * H);
-        ctx.fillRect(i * (BAR + GAP), (H - h) / 2, BAR, h);
+    let heard = performance.now();
+    let idle = false;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (now - last < 32) return;
+      last = now;
+      const target = readLevel(get.current);
+      const from = value.get();
+      // Quick to rise, slower to fall: the row reads as a voice, not as noise.
+      const next = from + (target - from) * (target > from ? 0.6 : 0.22);
+      value.set(next < 0.004 ? 0 : next);
+      if (target > 0) heard = now;
+      const quiet = speaking && now - heard > SILENT_MS;
+      if (quiet !== idle) {
+        idle = quiet;
+        if (quiet) host?.setAttribute("data-ag-idle", "");
+        else host?.removeAttribute("data-ag-idle");
       }
     };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [get]);
-
-  return <canvas ref={canvas} aria-hidden className="h-6 w-24 shrink-0 text-accent" />;
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      host?.removeAttribute("data-ag-idle");
+      value.set(0);
+    };
+  }, [live, speaking, value, get, row]);
+  // Motion off: a number, so the bars sit at rest instead of holding at half height.
+  return <Bars level={still ? 0 : value} count={40} className="ag-meter" />;
 }
 
 /** Reduced motion / Calm: a plain level bar, stepped 4 times a second, no easing. */
@@ -467,7 +474,7 @@ function LevelBar({ level }: { level: () => number }) {
     return () => window.clearInterval(id);
   }, [get]);
   return (
-    <span aria-hidden className="relative h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-panel-3">
+    <span aria-hidden className="relative h-1.5 w-16 shrink-0 overflow-hidden bg-surface-3">
       <span ref={fill} className="absolute inset-0 origin-left bg-accent" style={{ transform: "scaleX(0)" }} />
     </span>
   );

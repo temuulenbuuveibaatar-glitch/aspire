@@ -13,6 +13,7 @@ export interface V6Text {
   settings: string;
   mainNav: string;
   scene: string;
+  changeCity: string;
   feels: string;
   high: string;
   low: string;
@@ -106,7 +107,7 @@ export interface V6Text {
 export const V6: Record<Lang, V6Text> = {
   en: {
     overview: "Overview", cityMap: "City map", saved: "Saved places", search: "Search cities", settings: "Settings", mainNav: "Main",
-    scene: "Weather-synced scene", feels: "Feels like", high: "H", low: "L", now: "Now", openMap: "Open city map", photo: "Photo",
+    scene: "Sky synced", changeCity: "Change city", feels: "Feels like", high: "H", low: "L", now: "Now", openMap: "Open city map", photo: "Photo",
     rainPct: "{n}% rain", nextDays: "Next 3 days", noWeather: "No weather data yet",
     transit: "Nearby transit", air: "Air quality", sunrise: "Tomorrow's sunrise", traffic: "Live traffic",
     live: "Live", scheduled: "Scheduled", estimated: "Estimated", forecast: "Forecast", static: "Not live", calculated: "Calculated", none: "No data",
@@ -134,7 +135,7 @@ export const V6: Record<Lang, V6Text> = {
   },
   mn: {
     overview: "Тойм", cityMap: "Хотын газрын зураг", saved: "Хадгалсан газрууд", search: "Хот хайх", settings: "Тохиргоо", mainNav: "Үндсэн цэс",
-    scene: "Цаг агаартай уялдсан дүр зураг", feels: "Мэдрэгдэх", high: "Дээд", low: "Доод", now: "Одоо", openMap: "Хотын зураг нээх", photo: "Зураг",
+    scene: "Тэнгэр уялдсан", changeCity: "Хот солих", feels: "Мэдрэгдэх", high: "Дээд", low: "Доод", now: "Одоо", openMap: "Хотын зураг нээх", photo: "Зураг",
     rainPct: "{n}% бороо", nextDays: "Ирэх 3 хоног", noWeather: "Цаг агаарын мэдээ алга байна",
     transit: "Ойролцоох нийтийн тээвэр", air: "Агаарын чанар", sunrise: "Маргаашийн нар мандах", traffic: "Замын хөдөлгөөн",
     live: "Шууд", scheduled: "Хуваарийн дагуу", estimated: "Ойролцоо тооцоо", forecast: "Урьдчилсан мэдээ", static: "Шууд биш", calculated: "Тооцоолсон", none: "Мэдээлэл алга",
@@ -162,7 +163,7 @@ export const V6: Record<Lang, V6Text> = {
   },
   zh: {
     overview: "概览", cityMap: "城市地图", saved: "收藏地点", search: "搜索城市", settings: "设置", mainNav: "主导航",
-    scene: "随天气同步的场景", feels: "体感", high: "高", low: "低", now: "现在", openMap: "打开城市地图", photo: "照片",
+    scene: "天空同步", changeCity: "更换城市", feels: "体感", high: "高", low: "低", now: "现在", openMap: "打开城市地图", photo: "照片",
     rainPct: "降雨 {n}%", nextDays: "未来 3 天", noWeather: "暂无天气数据",
     transit: "附近公交", air: "空气质量", sunrise: "明天日出", traffic: "实时路况",
     live: "实时", scheduled: "按时刻表", estimated: "估算", forecast: "预报", static: "非实时", calculated: "计算得出", none: "无数据",
@@ -190,7 +191,7 @@ export const V6: Record<Lang, V6Text> = {
   },
   ru: {
     overview: "Обзор", cityMap: "Карта города", saved: "Сохранённые места", search: "Поиск городов", settings: "Настройки", mainNav: "Главное меню",
-    scene: "Сцена по погоде", feels: "Ощущается как", high: "Макс", low: "Мин", now: "Сейчас", openMap: "Открыть карту города", photo: "Фото",
+    scene: "Небо по погоде", changeCity: "Сменить город", feels: "Ощущается как", high: "Макс", low: "Мин", now: "Сейчас", openMap: "Открыть карту города", photo: "Фото",
     rainPct: "дождь {n}%", nextDays: "Следующие 3 дня", noWeather: "Данных о погоде пока нет",
     transit: "Транспорт рядом", air: "Качество воздуха", sunrise: "Восход завтра", traffic: "Пробки сейчас",
     live: "Онлайн", scheduled: "По расписанию", estimated: "Оценка", forecast: "Прогноз", static: "Не онлайн", calculated: "Расчёт", none: "Нет данных",
@@ -218,7 +219,7 @@ export const V6: Record<Lang, V6Text> = {
   },
   de: {
     overview: "Übersicht", cityMap: "Stadtkarte", saved: "Gespeicherte Orte", search: "Städte suchen", settings: "Einstellungen", mainNav: "Hauptmenü",
-    scene: "Wettersynchrone Szene", feels: "Gefühlt", high: "H", low: "T", now: "Jetzt", openMap: "Stadtkarte öffnen", photo: "Foto",
+    scene: "Himmel synchron", changeCity: "Stadt wechseln", feels: "Gefühlt", high: "H", low: "T", now: "Jetzt", openMap: "Stadtkarte öffnen", photo: "Foto",
     rainPct: "{n} % Regen", nextDays: "Nächste 3 Tage", noWeather: "Noch keine Wetterdaten",
     transit: "Nahverkehr in der Nähe", air: "Luftqualität", sunrise: "Sonnenaufgang morgen", traffic: "Verkehr live",
     live: "Live", scheduled: "Fahrplan", estimated: "Geschätzt", forecast: "Vorhersage", static: "Nicht live", calculated: "Berechnet", none: "Keine Daten",
@@ -262,3 +263,27 @@ export function fill(s: string, vars: Record<string, string | number>, lang?: La
 export const named = (s: string, city: string | null | undefined, fallback: string): string => (city?.trim() ? fill(s, { city: city.trim() }) : fallback);
 
 export const textFor = (lang: Lang): V6Text => V6[lang] ?? V6.en;
+
+// The instrument look prints two small marks beside its words: a three-digit index at the far right
+// of a panel's header, and a letter before each row of a lettered list. Both are the same in every
+// language, so they are made here and not translated.
+
+/** A panel's index as printed: 3 gives "003". Negative and fractional input is floored at zero. */
+export const index3 = (n: number): string => String(Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0).padStart(3, "0");
+
+/** The letter a lettered row starts with: 0 gives "A", 1 gives "B". After Z it starts again. */
+export const letterOf = (i: number): string => String.fromCharCode(65 + (((Number.isFinite(i) ? Math.trunc(i) : 0) % 26) + 26) % 26);
+
+/**
+ * The type steps of the instrument look, as class names (the utilities are in app/globals.css):
+ * `label` for a mono name or caption, `value` for a mono reading, `figure` for a panel's own
+ * number, `giant` for the one figure a screen is built around, `headline` for a sans title.
+ * Meaningful text never goes under 12 px, which is why none of these is smaller.
+ */
+export const TYPE = {
+  label: "readout text-readout text-ink-muted",
+  value: "readout num text-readout text-ink",
+  figure: "figure text-[clamp(2.75rem,5vw,4.5rem)] leading-[0.9] font-medium",
+  giant: "figure text-giant",
+  headline: "figure text-headline",
+} as const;

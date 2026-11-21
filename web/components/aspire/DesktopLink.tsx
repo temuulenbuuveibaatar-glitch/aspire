@@ -122,7 +122,7 @@ export function desktopCommand(origin: string): string {
 }
 
 const secondary =
-  "press inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-line-strong bg-panel-2 px-5 text-body font-medium text-ink hover:bg-panel-3 aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
+  "hud-btn min-h-12 whitespace-normal py-2 aria-disabled:cursor-not-allowed";
 
 export function DesktopLink({ lang }: { lang: Lang }) {
   const t = DESKTOP_TEXT[lang];
@@ -252,10 +252,10 @@ export function DesktopLink({ lang }: { lang: Lang }) {
 
   return (
     <section className="mt-6">
-      <h3 className="mb-3 flex items-center gap-2 text-label tracking-[0.08em] text-ink-muted uppercase">
-        <Monitor className="size-5 text-accent" aria-hidden /> {t.title}
+      <h3 className="hud-label mb-3 items-center">
+        <Monitor className="size-4 shrink-0 text-accent" aria-hidden /> <span className="hud-label-text">{t.title}</span>
       </h3>
-      <div className="panel rounded-lg p-5">
+      <div className="ms-box bg-surface">
         {devices === null ? (
           <p className="flex min-h-12 items-center text-ink-muted" role="status">
             <LoaderCircle className="size-6 animate-spin" aria-hidden />
@@ -273,20 +273,20 @@ export function DesktopLink({ lang }: { lang: Lang }) {
             </button>
 
             {pending && (
-              <div ref={codeBox} tabIndex={-1} className="mt-4 rounded-lg border border-accent/45 bg-panel-2 p-5 shadow-accent outline-none">
+              <div ref={codeBox} tabIndex={-1} className="ms-box ms-in mt-4 border-accent bg-bg outline-none">
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-body text-ink">{t.runHint}</p>
                   <button
                     type="button"
                     onClick={() => setPending(null)}
                     aria-label={t.cancel}
-                    className="press -mt-2 -mr-2 grid size-12 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-panel-3 hover:text-ink"
+                    className="hud-btn -mt-2 -mr-2 size-12 shrink-0 border-transparent p-0 text-ink-muted"
                   >
                     <X className="size-6" aria-hidden />
                   </button>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
-                  <code className="min-w-0 flex-1 rounded-md border border-line bg-panel px-3 py-2 font-mono text-small text-ink select-all [overflow-wrap:anywhere]">
+                  <code className="ms-code min-w-0 flex-1 px-3 py-2 text-left text-small [overflow-wrap:anywhere]">
                     {pending.command}
                   </code>
                   <button type="button" className={secondary + " px-3"} onClick={() => copy(pending.command)} aria-label={`${t.copy}: ${pending.command}`}>
@@ -294,7 +294,7 @@ export function DesktopLink({ lang }: { lang: Lang }) {
                   </button>
                 </div>
                 {/* Sized to the viewport; a line may break only at the dash, never inside a group. */}
-                <p className="numeral my-3 rounded-md border border-line bg-panel px-4 py-3 text-center text-[clamp(1.25rem,7vw,2.5rem)] tracking-[0.12em] text-ink select-all">
+                <p className="ms-code my-3 px-4 py-3 text-[clamp(1.25rem,7vw,2.5rem)] tracking-[0.12em]">
                   <span className="inline-block">{pending.code.slice(0, 5)}-</span>
                   <span className="inline-block">{pending.code.slice(5)}</span>
                 </p>
@@ -321,15 +321,15 @@ export function DesktopLink({ lang }: { lang: Lang }) {
               )}
             </div>
 
-            <h4 ref={devicesHead} tabIndex={-1} className="mt-6 mb-2 text-body font-semibold text-ink outline-none">
+            <h4 ref={devicesHead} tabIndex={-1} data-muted className="hud-readout mt-6 mb-2 outline-none">
               {t.devices}
             </h4>
             {!devices.length ? (
               <p className="text-body text-ink-muted">{t.none}</p>
             ) : (
-              <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-panel-2">
+              <ul className="border-t border-hair">
                 {devices.map((d) => (
-                  <li key={d.id} className="flex min-h-14 items-center gap-3 px-3 py-1.5">
+                  <li key={d.id} className="hud-row flex min-h-14 items-center gap-3 py-1.5 pl-1">
                     <Monitor className="size-5 shrink-0 text-accent" aria-hidden />
                     <span className="min-w-0 flex-1">
                       <span className="block text-body text-ink [overflow-wrap:anywhere]">{d.name}</span>
@@ -339,7 +339,7 @@ export function DesktopLink({ lang }: { lang: Lang }) {
                     </span>
                     <button
                       type="button"
-                      className="press inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-md px-3 text-ink-muted hover:bg-panel-3 hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                      className="hud-btn min-h-12 shrink-0 border-transparent px-3 text-ink-muted aria-disabled:cursor-not-allowed"
                       aria-disabled={busy !== null || undefined}
                       onClick={() => unlink(d.id)}
                       aria-label={`${t.unlink}: ${d.name}`}

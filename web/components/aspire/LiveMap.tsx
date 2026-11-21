@@ -4,36 +4,113 @@
 // country), the person, stops and taxis; in Erdenet also the city's live buses and route paths from
 // /api/transit (proxy of Орхон ТКХДТ's public feed). maplibre-gl itself is fetched only when the map mounts.
 // Without WebGL or tiles: a list of the nearest stops plus an OpenStreetMap link.
+//
+// The map is an instrument: the provider's style recoloured to graphite (near-black land, black water,
+// off-white roads, muted labels), routes and buses in the one orange, the person as a crosshair with a
+// slow radar ring, square hairline controls, a telemetry tag and the centre's coordinates in mono.
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef, useState, type DependencyList } from "react";
-import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
+import { useEffect, useRef, useState, type CSSProperties, type DependencyList } from "react";
+import type { GeoJSONSource, Map as MlMap, Marker, StyleSpecification } from "maplibre-gl";
 import { LocateFixed, Minus, Phone, Plus, X } from "lucide-react";
 import type { Lang } from "@/lib/lang";
 import type { Arrival, Path, Route, Station, Vehicle } from "@/lib/erdenet-transit";
+import { Brackets, Live } from "@/components/v6/hud";
 import { useStill } from "@/lib/display-prefs";
 import { ERDENET_CENTER, ERDENET_CREDIT, haversineKm, type LatLng } from "@/lib/geo";
 import { cn } from "@/lib/utils";
 import { age, BusSheet, isStale } from "./BusSheet";
 
-type Key = "title" | "zoomIn" | "zoomOut" | "locate" | "close" | "closeSheet" | "unavailable" | "open" | "you" | "stop" | "taxi" | "bus" | "stale" | "call" | "approx" | "min" | "noBus" | "live" | "down" | "nearest" | "wheel" | "touch" | "loading";
+type Key = "buses" | "title" | "zoomIn" | "zoomOut" | "locate" | "close" | "closeSheet" | "unavailable" | "open" | "you" | "stop" | "taxi" | "bus" | "stale" | "call" | "approx" | "min" | "noBus" | "live" | "down" | "nearest" | "wheel" | "touch" | "loading";
 const T: Record<Lang, Record<Key, string>> = {
-  en: { title: "Live map", zoomIn: "Zoom in", zoomOut: "Zoom out", locate: "My location", close: "Close map", closeSheet: "Close", unavailable: "The live map is not available on this device right now.", open: "Open in OpenStreetMap", you: "You are here", stop: "Stop", taxi: "Taxi", bus: "Bus", stale: "position over a minute old", call: "Call", approx: "approx.", min: "min", noBus: "No bus is heading here right now.", live: "buses live", down: "live bus feed not answering", nearest: "Nearest stops", wheel: "Use {k} + scroll to zoom the map", touch: "Use two fingers to move the map", loading: "Loading map" },
-  mn: { title: "Шууд газрын зураг", zoomIn: "Томруулах", zoomOut: "Жижигрүүлэх", locate: "Миний байршил", close: "Газрын зургийг хаах", closeSheet: "Хаах", unavailable: "Энэ төхөөрөмж дээр шууд газрын зураг одоогоор ажиллахгүй байна.", open: "OpenStreetMap-д нээх", you: "Та энд байна", stop: "Буудал", taxi: "Такси", bus: "Автобус", stale: "байршил нэг минутаас хуучин", call: "Залгах", approx: "ойролцоогоор", min: "мин", noBus: "Одоогоор энэ буудал руу явж буй автобус алга.", live: "автобус шууд", down: "автобусны шууд мэдээлэл ирэхгүй байна", nearest: "Ойрын буудлууд", wheel: "Газрын зургийг томруулахдаа {k} + гүйлгэлт ашиглана уу", touch: "Газрын зургийг хоёр хуруугаар хөдөлгөнө үү", loading: "Газрын зураг ачаалж байна" },
-  zh: { title: "实时地图", zoomIn: "放大", zoomOut: "缩小", locate: "我的位置", close: "关闭地图", closeSheet: "关闭", unavailable: "此设备暂时无法显示实时地图。", open: "在 OpenStreetMap 中打开", you: "您在这里", stop: "车站", taxi: "出租车", bus: "公交车", stale: "位置已超过一分钟", call: "拨打", approx: "约", min: "分钟", noBus: "目前没有公交车开往此站。", live: "辆公交车实时", down: "公交实时数据没有响应", nearest: "附近车站", wheel: "按住 {k} 并滚动以缩放地图", touch: "请用两根手指移动地图", loading: "正在加载地图" },
-  ru: { title: "Живая карта", zoomIn: "Приблизить", zoomOut: "Отдалить", locate: "Моё местоположение", close: "Закрыть карту", closeSheet: "Закрыть", unavailable: "Живая карта сейчас недоступна на этом устройстве.", open: "Открыть в OpenStreetMap", you: "Вы здесь", stop: "Остановка", taxi: "Такси", bus: "Автобус", stale: "позиции больше минуты", call: "Позвонить", approx: "примерно", min: "мин", noBus: "Сейчас к этой остановке не едет ни один автобус.", live: "автобусов онлайн", down: "онлайн-данные автобусов не отвечают", nearest: "Ближайшие остановки", wheel: "Чтобы изменить масштаб, используйте {k} + прокрутку", touch: "Перемещайте карту двумя пальцами", loading: "Загрузка карты" },
-  de: { title: "Live-Karte", zoomIn: "Vergrößern", zoomOut: "Verkleinern", locate: "Mein Standort", close: "Karte schließen", closeSheet: "Schließen", unavailable: "Die Live-Karte ist auf diesem Gerät gerade nicht verfügbar.", open: "In OpenStreetMap öffnen", you: "Sie sind hier", stop: "Haltestelle", taxi: "Taxi", bus: "Bus", stale: "Position älter als eine Minute", call: "Anrufen", approx: "ca.", min: "Min.", noBus: "Gerade fährt kein Bus zu dieser Haltestelle.", live: "Busse live", down: "Live-Busdaten antworten nicht", nearest: "Nächste Haltestellen", wheel: "Zum Zoomen {k} + Scrollen verwenden", touch: "Die Karte mit zwei Fingern bewegen", loading: "Karte wird geladen" },
+  en: { buses: "buses", title: "Live map", zoomIn: "Zoom in", zoomOut: "Zoom out", locate: "My location", close: "Close map", closeSheet: "Close", unavailable: "The live map is not available on this device right now.", open: "Open in OpenStreetMap", you: "You are here", stop: "Stop", taxi: "Taxi", bus: "Bus", stale: "position over a minute old", call: "Call", approx: "approx.", min: "min", noBus: "No bus is heading here right now.", live: "buses live", down: "live bus feed not answering", nearest: "Nearest stops", wheel: "Use {k} + scroll to zoom the map", touch: "Use two fingers to move the map", loading: "Loading map" },
+  mn: { buses: "автобус", title: "Шууд газрын зураг", zoomIn: "Томруулах", zoomOut: "Жижигрүүлэх", locate: "Миний байршил", close: "Газрын зургийг хаах", closeSheet: "Хаах", unavailable: "Энэ төхөөрөмж дээр шууд газрын зураг одоогоор ажиллахгүй байна.", open: "OpenStreetMap-д нээх", you: "Та энд байна", stop: "Буудал", taxi: "Такси", bus: "Автобус", stale: "байршил нэг минутаас хуучин", call: "Залгах", approx: "ойролцоогоор", min: "мин", noBus: "Одоогоор энэ буудал руу явж буй автобус алга.", live: "автобус шууд", down: "автобусны шууд мэдээлэл ирэхгүй байна", nearest: "Ойрын буудлууд", wheel: "Газрын зургийг томруулахдаа {k} + гүйлгэлт ашиглана уу", touch: "Газрын зургийг хоёр хуруугаар хөдөлгөнө үү", loading: "Газрын зураг ачаалж байна" },
+  zh: { buses: "辆公交车", title: "实时地图", zoomIn: "放大", zoomOut: "缩小", locate: "我的位置", close: "关闭地图", closeSheet: "关闭", unavailable: "此设备暂时无法显示实时地图。", open: "在 OpenStreetMap 中打开", you: "您在这里", stop: "车站", taxi: "出租车", bus: "公交车", stale: "位置已超过一分钟", call: "拨打", approx: "约", min: "分钟", noBus: "目前没有公交车开往此站。", live: "辆公交车实时", down: "公交实时数据没有响应", nearest: "附近车站", wheel: "按住 {k} 并滚动以缩放地图", touch: "请用两根手指移动地图", loading: "正在加载地图" },
+  ru: { buses: "автобусов", title: "Живая карта", zoomIn: "Приблизить", zoomOut: "Отдалить", locate: "Моё местоположение", close: "Закрыть карту", closeSheet: "Закрыть", unavailable: "Живая карта сейчас недоступна на этом устройстве.", open: "Открыть в OpenStreetMap", you: "Вы здесь", stop: "Остановка", taxi: "Такси", bus: "Автобус", stale: "позиции больше минуты", call: "Позвонить", approx: "примерно", min: "мин", noBus: "Сейчас к этой остановке не едет ни один автобус.", live: "автобусов онлайн", down: "онлайн-данные автобусов не отвечают", nearest: "Ближайшие остановки", wheel: "Чтобы изменить масштаб, используйте {k} + прокрутку", touch: "Перемещайте карту двумя пальцами", loading: "Загрузка карты" },
+  de: { buses: "Busse", title: "Live-Karte", zoomIn: "Vergrößern", zoomOut: "Verkleinern", locate: "Mein Standort", close: "Karte schließen", closeSheet: "Schließen", unavailable: "Die Live-Karte ist auf diesem Gerät gerade nicht verfügbar.", open: "In OpenStreetMap öffnen", you: "Sie sind hier", stop: "Haltestelle", taxi: "Taxi", bus: "Bus", stale: "Position älter als eine Minute", call: "Anrufen", approx: "ca.", min: "Min.", noBus: "Gerade fährt kein Bus zu dieser Haltestelle.", live: "Busse live", down: "Live-Busdaten antworten nicht", nearest: "Nächste Haltestellen", wheel: "Zum Zoomen {k} + Scrollen verwenden", touch: "Die Karte mit zwei Fingern bewegen", loading: "Karte wird geladen" },
 };
 
-const HUD = "#7fe3ff";
-const STALE = "#93a3bc";
-const OUTLINE = "#04121c";
-// "fiord": dark blue with legible streets ("dark" was near-black and read as a broken map).
+// Literal colours: the map's canvas and its markers cannot read CSS variables. They are the app's tokens.
+const ACCENT = "#fc4f00";
+const INK = "#dddddd";
+const STALE = "#8f8f8f";
+const OUTLINE = "#050505";
+const LAND = "#0d0d0d";
+const WATER = "#050505";
+/** Off-white at a low alpha: how every road is drawn. */
+const ink = (alpha: number) => `rgba(221,221,221,${alpha})`;
+// "fiord" for its layers: it draws every street ("dark" left most of them out and read as a broken
+// map). Its colours are replaced by graphite() before the first frame.
 const DEFAULT_STYLE = "https://tiles.openfreemap.org/styles/fiord";
 const STYLE_URL = /^https:\/\/[^\s]+$/.test(process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "") ? process.env.NEXT_PUBLIC_MAP_STYLE_URL! : DEFAULT_STYLE;
 // Same string as OpenFreeMap's tiles carry, so MapLibre shows it once; kept for any configured style.
 const ATTRIBUTION = '<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>';
 const LABEL_LANG: Record<Lang, string> = { mn: "mn", zh: "zh", en: "en", ru: "ru", de: "de" };
+
+/* ---------- Graphite: the provider's style in the app's colours ---------- */
+
+type AnyLayer = { id: string; type: string; "source-layer"?: string; paint?: Record<string, unknown> };
+
+/** How strongly a road is drawn, by what its layer says it is. Main roads read first, paths last. */
+function roadAlpha(key: string): number {
+  if (/motorway|trunk|major|primary|runway/.test(key)) return 0.58;
+  if (/secondary|tertiary/.test(key)) return 0.42;
+  if (/path|track|pier|rail|transit|service|taxiway|ferry/.test(key)) return 0.2;
+  return 0.3;
+}
+
+/**
+ * The same style with every colour replaced: land #0d0d0d, water #050505, roads off-white at a low
+ * alpha, labels muted with a black halo. Only paint colours change; sources, tiles, filters, widths
+ * and the zoom ranges stay the provider's, so the map shows exactly what it showed before. Layers
+ * are told apart by their type and by the words in their id and source layer (OpenMapTiles names),
+ * which also covers any other style set through NEXT_PUBLIC_MAP_STYLE_URL.
+ */
+export function graphite(style: StyleSpecification): StyleSpecification {
+  const layers = (style.layers as AnyLayer[]).map((l) => {
+    const key = `${l.id} ${l["source-layer"] ?? ""}`.toLowerCase();
+    const paint: Record<string, unknown> = { ...l.paint };
+    const water = /water|ocean|sea|lake|river/.test(key);
+    if (l.type === "background") paint["background-color"] = LAND;
+    else if (l.type === "fill") {
+      // A pattern would win over the colour and bring the provider's own colours back.
+      delete paint["fill-pattern"];
+      delete paint["fill-outline-color"];
+      paint["fill-color"] = water ? WATER : /building/.test(key) ? "#181818" : /road|pier|transportation|aeroway/.test(key) ? "#141414" : "#111111";
+      if (water) delete paint["fill-opacity"];
+    } else if (l.type === "line") {
+      delete paint["line-pattern"];
+      delete paint["line-gradient"];
+      paint["line-color"] = water
+        ? WATER
+        : /boundary|admin/.test(key)
+          ? ink(0.3)
+          : /casing/.test(key)
+            ? OUTLINE
+            : /park|landuse|landcover/.test(key)
+              ? ink(0.08)
+              : ink(roadAlpha(key));
+    } else if (l.type === "symbol") {
+      paint["text-color"] = /place|country|state|continent|city/.test(key) ? "#a8a8a8" : "#8f8f8f";
+      paint["text-halo-color"] = OUTLINE;
+      paint["text-halo-width"] = 1;
+      paint["text-halo-blur"] = 0;
+      paint["icon-opacity"] = 0.55;
+    } else if (l.type === "fill-extrusion") paint["fill-extrusion-color"] = "#181818";
+    else if (l.type === "circle") paint["circle-color"] = ink(0.5);
+    else if (l.type === "raster") {
+      paint["raster-saturation"] = -1;
+      paint["raster-brightness-max"] = 0.35;
+    }
+    return { ...l, paint };
+  });
+  return { ...style, layers } as StyleSpecification;
+}
+
+/** "49.0333°N 104.0833°E Z15.0": the map centre, for the readout. */
+export function coordText(lat: number, lng: number, zoom: number): string {
+  return `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? "N" : "S"} ${Math.abs(lng).toFixed(4)}°${lng >= 0 ? "E" : "W"} Z${zoom.toFixed(1)}`;
+}
 
 /* ---------- Erdenet feed: GET /api/transit (already validated server-side by lib/erdenet-transit) ---------- */
 
@@ -81,20 +158,29 @@ interface LiveMapProps {
   stops?: { name: string; lat: number; lng: number }[];
   taxis?: { name: string; lat: number; lng: number; phone: string | null }[];
   erdenet?: boolean;
+  /**
+   * Where `center` came from. A typed city (or the network's guess) is the place's centre, not the
+   * person: the map then opens wide enough to show the town and draws no "you are here" mark until
+   * the person asks for their own position. Left out: `center` is taken as the person's position.
+   */
+  locatedBy?: "device" | "city" | "network" | null;
   className?: string;
   onClose?: () => void;
   fullscreen?: boolean;
 }
 
+/** Street level around a person; the whole town around a place's centre (which may sit on open ground). */
+const ZOOM_PERSON = 15;
+const ZOOM_PLACE = 12;
+
 type Ml = typeof import("maplibre-gl");
 type Gm = { ml: Ml; map: MlMap };
 
-const btn = "grid size-12 place-items-center rounded-full border border-[rgb(127_227_255/0.35)] bg-[rgb(4_8_16/0.82)] text-ink transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-const glass = "border border-[rgb(127_227_255/0.35)] bg-[rgb(4_8_16/0.86)]";
+const btn = "ms-ctl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+const glass = "ms-glass";
 const top = "top-[max(0.75rem,env(safe-area-inset-top))]";
 const pinCls = "grid size-12 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:outline-accent";
 const tel = (p: string | null) => (p && /^\+?[\d\s()-]{3,20}$/.test(p) ? p.replace(/[^\d+]/g, "") : null);
-const hex = (c: string | undefined) => (c && /^#[0-9a-f]{3,8}$/i.test(c) ? c : HUD);
 
 /** A marker element: a 48 px button (when tappable) around a static SVG. Text goes in via attributes only. */
 function pin(label: string, svg: string, onTap?: () => void): HTMLElement {
@@ -109,9 +195,9 @@ function pin(label: string, svg: string, onTap?: () => void): HTMLElement {
   el.innerHTML = svg;
   return el;
 }
-const ARROW = '<svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><path d="M0 -10L7 7L0 3L-7 7Z" fill="currentColor" stroke="#04121c" stroke-width="1.5"/></svg>';
+const ARROW = '<svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true"><path d="M0 -10L7 7L0 3L-7 7Z" fill="currentColor" stroke="#050505" stroke-width="1.5"/></svg>';
 /** A bus standing still, or with no heading in the feed: a dot, so no direction is claimed. */
-const STOPPED = '<svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><circle r="6" fill="currentColor" stroke="#04121c" stroke-width="1.5"/></svg>';
+const STOPPED = '<svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><circle r="6" fill="currentColor" stroke="#050505" stroke-width="1.5"/></svg>';
 
 /** Adds markers while the map exists and removes them when deps change or on unmount. */
 function useMarkers(gm: Gm | null, make: (ml: Ml) => Marker[], deps: DependencyList) {
@@ -132,7 +218,7 @@ function localize(map: MlMap, lang: Lang) {
   }
 }
 
-export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false, className, onClose, fullscreen = false }: LiveMapProps) {
+export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false, locatedBy, className, onClose, fullscreen = false }: LiveMapProps) {
   const t = T[lang] ?? T.en;
   const box = useRef<HTMLDivElement>(null);
   const mapEl = useRef<HTMLDivElement>(null);
@@ -150,6 +236,16 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
   const announced = useRef<string | undefined>(undefined);
   const [gps, setGps] = useState<LatLng | null>(null); // fresh fix from the "my location" button
   const here = gps ?? center;
+  // Whether `center` is the person. A typed city's centre is not: no mark is drawn there.
+  const precise = locatedBy == null || locatedBy === "device";
+  const me = gps ?? (precise ? center : null);
+  const zoomFor = precise ? ZOOM_PERSON : ZOOM_PLACE;
+  const coordEl = useRef<HTMLSpanElement>(null);
+  const hairX = useRef<HTMLSpanElement>(null);
+  const hairY = useRef<HTMLSpanElement>(null);
+  // The person moved the map themselves: nothing reframes it for them after that.
+  const touched = useRef(false);
+  const framed = useRef(false);
   const still = useStill();
   const open = (s: Sel) => {
     setEta(null); setEtaNote(""); announced.current = undefined; setSel(s);
@@ -173,9 +269,8 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
       const wheel = (k: string) => t.wheel.replace("{k}", k);
       map = new ml.Map({
         container: mapEl.current,
-        style: STYLE_URL,
         center: start ? [start.lng, start.lat] : [0, 20],
-        zoom: start ? (center ? 15 : 13) : 2,
+        zoom: start ? (center ? zoomFor : 13) : 2,
         // Inline (tablets too): two fingers pan, so a one-finger swipe still scrolls the page.
         cooperativeGestures: !fullscreen,
         attributionControl: { compact: false, customAttribution: ATTRIBUTION },
@@ -187,7 +282,19 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
         // Vector tiles at 3x cost a lot of fill on phones; 2x looks the same.
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       });
+      // The style is set here, not in the options, so that it can be recoloured as it arrives: the
+      // provider's own colours are never painted. If the recolouring ever fails the style is used as it is.
+      map.setStyle(STYLE_URL, {
+        transformStyle: (_previous, next) => {
+          try {
+            return graphite(next);
+          } catch {
+            return next;
+          }
+        },
+      });
       map.touchZoomRotate.disableRotation();
+      for (const ev of ["dragstart", "wheel", "touchstart"] as const) map.on(ev, () => { touched.current = true; });
       if (start && center) centredAt.current = center;
       let loaded = false;
       // The style itself unreachable before first paint (tile errors carry a sourceId and are survivable).
@@ -197,8 +304,19 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
         if (off || !map) return;
         map.addSource("paths", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
         map.addSource("stations", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-        map.addLayer({ id: "paths", type: "line", source: "paths", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["get", "color"], "line-width": 4, "line-opacity": 0.85 } });
-        map.addLayer({ id: "stations", type: "circle", source: "stations", paint: { "circle-radius": 5, "circle-color": HUD, "circle-stroke-color": OUTLINE, "circle-stroke-width": 2 } });
+        map.addLayer({ id: "paths", type: "line", source: "paths", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ACCENT, "line-width": 3, "line-opacity": 0.8 } });
+        // Stops shrink as the view widens: a whole town on a phone screen would otherwise be one white blob.
+        map.addLayer({
+          id: "stations",
+          type: "circle",
+          source: "stations",
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 1.5, 12, 2.5, 14, 4.5],
+            "circle-color": INK,
+            "circle-stroke-color": OUTLINE,
+            "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 10, 0.5, 12, 1, 14, 2],
+          },
+        });
         // An invisible 44 px target around each stop: the 10 px dot alone is too small for a finger.
         map.addLayer({ id: "stations-hit", type: "circle", source: "stations", paint: { "circle-radius": 22, "circle-opacity": 0, "circle-stroke-width": 0 } });
         map.on("click", "stations-hit", (e) => {
@@ -221,8 +339,69 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
   useEffect(() => {
     if (!gm || !center || (centredAt.current && haversineKm(centredAt.current, center) < 1)) return;
     centredAt.current = center;
-    gm.map.easeTo({ center: [center.lng, center.lat], zoom: 15, duration: still ? 0 : 800 });
-  }, [gm, center, still]);
+    framed.current = false;
+    gm.map.easeTo({ center: [center.lng, center.lat], zoom: zoomFor, duration: still ? 0 : 800 });
+  }, [gm, center, still, zoomFor]);
+
+  // The centre's coordinates and the zoom, written straight into the readout as the map moves: no
+  // React state, so a pan or a fly renders nothing.
+  useEffect(() => {
+    if (!gm) return;
+    const write = () => {
+      // While the pointer aims at a spot the readout is that spot's; the centre returns when it leaves.
+      if (box.current?.dataset.aim) return;
+      const c = gm.map.getCenter().wrap();
+      if (coordEl.current) coordEl.current.textContent = coordText(c.lat, c.lng, gm.map.getZoom());
+    };
+    write();
+    gm.map.on("move", write);
+    return () => { gm.map.off("move", write); };
+  }, [gm]);
+
+  // The pointer's crosshair: two hairlines moved by transform from the map's own mouse events (it
+  // already knows the pointer's place in the box, so nothing is measured here), and the readout shows
+  // the coordinates under the pointer instead of the centre's. Mouse only, never in still mode, and
+  // unseen while the map is being dragged.
+  useEffect(() => {
+    const el = box.current;
+    if (!gm || !el || still || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    const { map } = gm;
+    let dragging = false;
+    const aim = (e: { point: { x: number; y: number }; lngLat: { lat: number; lng: number } }) => {
+      if (dragging) return;
+      if (hairX.current) hairX.current.style.transform = `translate3d(${Math.round(e.point.x)}px,0,0)`;
+      if (hairY.current) hairY.current.style.transform = `translate3d(0,${Math.round(e.point.y)}px,0)`;
+      if (coordEl.current) coordEl.current.textContent = coordText(e.lngLat.lat, e.lngLat.lng, map.getZoom());
+      el.dataset.aim = "on";
+    };
+    const rest = () => {
+      delete el.dataset.aim;
+      const c = map.getCenter().wrap();
+      if (coordEl.current) coordEl.current.textContent = coordText(c.lat, c.lng, map.getZoom());
+    };
+    const grab = () => { dragging = true; delete el.dataset.aim; };
+    const drop = () => { dragging = false; };
+    map.on("mousemove", aim);
+    map.on("mouseout", rest);
+    map.on("dragstart", grab);
+    map.on("dragend", drop);
+    return () => {
+      map.off("mousemove", aim);
+      map.off("mouseout", rest);
+      map.off("dragstart", grab);
+      map.off("dragend", drop);
+      delete el.dataset.aim;
+    };
+  }, [gm, still]);
+
+  // Whether the map is on screen, as an attribute: the radar ring's animation holds still while it is not.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => { el.dataset.seen = String(e.isIntersecting); });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   // Erdenet buses: poll every 10 s, only while the map is on screen and the tab is visible. The network
   // (stations, paths, routes) comes once; later polls ask for vehicles only (?live=1).
@@ -264,13 +443,24 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
     if (!gm || !feed) return;
     (gm.map.getSource("paths") as GeoJSONSource | undefined)?.setData({
       type: "FeatureCollection",
-      features: feed.paths.map((p) => ({ type: "Feature", properties: { color: hex(p.color) }, geometry: { type: "LineString", coordinates: p.coords.map(([lat, lng]) => [lng, lat]) } })),
+      features: feed.paths.map((p) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: p.coords.map(([lat, lng]) => [lng, lat]) } })),
     });
     (gm.map.getSource("stations") as GeoJSONSource | undefined)?.setData({
       type: "FeatureCollection",
       features: feed.stations.map((s) => ({ type: "Feature", properties: { id: s.id }, geometry: { type: "Point", coordinates: [s.lng, s.lat] } })),
     });
   }, [gm, feed?.paths, feed?.stations]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Around a place's centre (a typed city) the town's stops say where the town really is: frame them
+  // once, unless the person has already moved the map. A centre taken from a gazetteer can sit on
+  // open ground, which at street level showed as an empty map.
+  useEffect(() => {
+    const pts = feed?.stations ?? [];
+    if (!gm || precise || gps || framed.current || touched.current || pts.length < 2) return;
+    framed.current = true;
+    const lats = pts.map((p) => p.lat), lngs = pts.map((p) => p.lng);
+    gm.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 48, maxZoom: 14, duration: still ? 0 : 800 });
+  }, [gm, feed?.stations, precise, gps, still, center?.lat, center?.lng]);
 
   // Next buses at the open stop: the server estimates along the route path; refreshed with each poll.
   const stopId = sel?.kind === "stop" ? sel.id : undefined;
@@ -296,32 +486,36 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
   useEffect(() => { if (feedDown && stopId) setEta("down"); }, [feedDown, stopId]);
 
   const routeNames = (ids: string[]) => ids.flatMap((id) => feed?.routes.find((r) => r.id === id)?.short ?? []);
-  const dot = (color: string, size: number, square = false) =>
-    `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true">${square ? '<rect x="2" y="2" width="12" height="12"' : '<circle cx="8" cy="8" r="6"'} fill="${color}" stroke="${OUTLINE}" stroke-width="2.5"/></svg>`;
+  // A stop is an off-white dot; a taxi rank is a hollow off-white square. Shape tells them apart, not colour.
+  const dot = (square = false) =>
+    square
+      ? `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="${OUTLINE}"/><rect x="3" y="3" width="10" height="10" fill="${OUTLINE}" stroke="${INK}" stroke-width="2"/></svg>`
+      : `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="${INK}" stroke="${OUTLINE}" stroke-width="2.5"/></svg>`;
 
   useMarkers(gm, (ml) => [
-    ...stops.map((s) => new ml.Marker({ element: pin(`${t.stop}: ${s.name}`, dot("#f2f6fc", 16), () => openRef.current({ kind: "stop", name: s.name, routes: [] })) }).setLngLat([s.lng, s.lat])),
-    ...taxis.map((x) => new ml.Marker({ element: pin(`${t.taxi}: ${x.name}`, dot("#f5c26b", 16, true), () => openRef.current({ kind: "taxi", name: x.name, phone: tel(x.phone) })) }).setLngLat([x.lng, x.lat])),
+    ...stops.map((s) => new ml.Marker({ element: pin(`${t.stop}: ${s.name}`, dot(), () => openRef.current({ kind: "stop", name: s.name, routes: [] })) }).setLngLat([s.lng, s.lat])),
+    ...taxis.map((x) => new ml.Marker({ element: pin(`${t.taxi}: ${x.name}`, dot(true), () => openRef.current({ kind: "taxi", name: x.name, phone: tel(x.phone) })) }).setLngLat([x.lng, x.lat])),
   ], [JSON.stringify(stops), JSON.stringify(taxis), t]); // content, not identity: parents often pass fresh arrays
 
   useMarkers(gm, (ml) => {
-    if (!here) return [];
-    // The pulse (radius 8 to 20, fading out) is a CSS animation of transform and opacity on a plain element
-    // behind the dot: no layout. As SMIL <animate> tags on the circle's radius it forced a layout on every
-    // frame for as long as the map was mounted, and a CSS animation of a circle inside the SVG still cost
-    // one on every frame the page drew. At rest the ring is invisible (opacity 0), so nothing shows if the
-    // animation is ever switched off under it.
-    const ring = still
-      ? ""
-      : `<style>@keyframes aspire-here{from{transform:scale(.4);opacity:.55}to{transform:scale(1);opacity:0}}</style><span style="position:absolute;z-index:-1;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:${HUD};opacity:0;animation:aspire-here 2s linear infinite"></span>`;
-    const halo = still ? `<circle cx="22" cy="22" r="12" fill="${HUD}" opacity=".3"/>` : "";
-    const svg = `${ring}<svg width="44" height="44" aria-hidden="true">${halo}<circle cx="22" cy="22" r="7" fill="${HUD}" stroke="#fff" stroke-width="3"/></svg>`;
+    if (!me) return [];
+    // The person is a crosshair: an orange ring and centre, off-white ticks, on a dark underlay so it
+    // reads over roads. Behind it one slow radar ring (4 s), which is a plain element animated on
+    // transform and opacity only (mapsheets.css): no layout. As SMIL <animate> tags on a circle's
+    // radius the pulse forced a layout on every frame for as long as the map was mounted, and a CSS
+    // animation of a circle inside the SVG still cost one on every frame the page drew. At rest the
+    // ring is unseen, so nothing shows if the animation is ever switched off under it; it holds still
+    // while the map is off screen. Reduced motion and Calm mode get a faint fixed ring instead.
+    const ring = still ? "" : '<span class="ms-radar"></span>';
+    const halo = still ? `<circle r="19" fill="none" stroke="${ACCENT}" stroke-width="1" opacity=".45"/>` : "";
+    const ticks = "M0-20V-12M0 12V20M-20 0H-12M12 0H20";
+    const svg = `${ring}<svg width="44" height="44" viewBox="-22 -22 44 44" aria-hidden="true">${halo}<path d="${ticks}" stroke="${OUTLINE}" stroke-width="4" stroke-linecap="square"/><circle r="9" fill="none" stroke="${OUTLINE}" stroke-width="4"/><path d="${ticks}" stroke="${INK}" stroke-width="1.5"/><circle r="9" fill="none" stroke="${ACCENT}" stroke-width="1.5"/><rect x="-2.5" y="-2.5" width="5" height="5" fill="${ACCENT}" stroke="${OUTLINE}" stroke-width="1"/></svg>`;
     const el = pin(t.you, svg);
     el.style.pointerEvents = "none";
-    return [new ml.Marker({ element: el }).setLngLat([here.lng, here.lat])];
-  }, [here?.lat, here?.lng, still, t.you]);
+    return [new ml.Marker({ element: el }).setLngLat([me.lng, me.lat])];
+  }, [me?.lat, me?.lng, still, t.you]);
 
-  // Buses persist between polls so they can glide (1 s) instead of blinking. Route colour; grey and dim when stale.
+  // Buses persist between polls so they can ease to the new position (1 s) instead of blinking. Orange; grey and dim when stale.
   const buses = useRef(new Map<string, { m: Marker; at: LatLng }>());
   useEffect(() => {
     if (!gm || !feed) return;
@@ -340,7 +534,7 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
       cur.at = to;
       const el = cur.m.getElement();
       el.setAttribute("aria-label", [t.bus, v.name, route?.short, stale ? t.stale : ""].filter(Boolean).join(", "));
-      el.style.color = stale ? STALE : hex(route?.color);
+      el.style.color = stale ? STALE : ACCENT;
       el.style.opacity = stale ? "0.45" : "1";
       const dir = v.heading != null && v.speedKph != null && v.speedKph >= 3 ? v.heading : null;
       const shape = dir == null ? "dot" : "arrow";
@@ -352,9 +546,10 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
     if (still) { moves.forEach(([m, , to]) => set(m, to)); return; }
     const t0 = performance.now();
     let raf = requestAnimationFrame(function step(now) {
-      const k = Math.min(1, (now - t0) / 1000);
+      const u = Math.min(1, (now - t0) / 1000);
+      const k = 1 - (1 - u) ** 4; // quick away, soft landing: the app's entrance easing
       moves.forEach(([m, a, b]) => set(m, { lat: a.lat + (b.lat - a.lat) * k, lng: a.lng + (b.lng - a.lng) * k }));
-      if (k < 1) raf = requestAnimationFrame(step);
+      if (u < 1) raf = requestAnimationFrame(step);
     });
     return () => { cancelAnimationFrame(raf); moves.forEach(([m, , to]) => set(m, to)); };
   }, [gm, feed, polled, still, t]);
@@ -391,12 +586,16 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
       aria-modal={fullscreen || undefined}
       aria-label={t.title}
       onKeyDown={(e) => { if (e.key === "Escape") { if (sel) closeSheet(); else if (fullscreen) onClose?.(); } }}
-      className={cn("relative overflow-hidden bg-bg text-base text-ink outline-none", fullscreen && "fixed inset-0 z-50", className)}
+      data-frame={fullscreen ? undefined : ""}
+      className={cn("ms-map relative overflow-hidden text-base text-ink outline-none", fullscreen && "fixed inset-0 z-50", className)}
+      // The corner marks sit just inside the edge, clear of the controls.
+      style={{ "--hud-bracket-inset": "0.25rem", "--hud-bracket-size": "0.5rem", "--hud-bracket-color": "rgb(221 221 221 / 0.5)" } as CSSProperties}
     >
       <div
         ref={mapEl}
+        data-ready={gm ? "true" : "false"}
         className={cn(
-          "absolute inset-0 [&_.maplibregl-ctrl-attrib]:bg-[rgb(4_8_16/0.7)] [&_.maplibregl-ctrl-attrib]:text-ink-muted [&_.maplibregl-ctrl-attrib_a]:text-ink-muted",
+          "ms-map-canvas absolute inset-0",
           // The required attribution clear of the home indicator and the notch.
           "[&_.maplibregl-ctrl-bottom-right]:mb-[env(safe-area-inset-bottom)] [&_.maplibregl-ctrl-bottom-right]:mr-[env(safe-area-inset-right)] [&_.maplibregl-ctrl-bottom-left]:mb-[env(safe-area-inset-bottom)] [&_.maplibregl-ctrl-bottom-left]:ml-[env(safe-area-inset-left)]",
           failed && "hidden",
@@ -406,7 +605,14 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
         style={{ position: "absolute", inset: 0 }}
       />
       {!gm && !failed && (
-        <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center text-ink-muted">{t.loading}</p>
+        <p role="status" data-muted className="hud-readout pointer-events-none absolute inset-0 grid place-items-center">{t.loading}</p>
+      )}
+      {!fullscreen && !failed && <Brackets />}
+      {!failed && (
+        <>
+          <span ref={hairX} aria-hidden data-axis="x" className="ms-hair" />
+          <span ref={hairY} aria-hidden data-axis="y" className="ms-hair" />
+        </>
       )}
 
       {/* The text alternative to the canvas: always there for screen readers, shown when the map failed. */}
@@ -418,14 +624,15 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
               <li key={s.id ?? `${s.name}${s.lat}`}>
                 <button type="button" onClick={() => open({ kind: "stop", id: s.id, name: s.name, routes: routeNames(s.routeIds) })} className="flex min-h-12 w-full items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-accent">
                   <span lang={erdenet && s.id ? "mn" : undefined}>{s.name}</span>
-                  <span className="font-mono tabular-nums text-ink-muted">{Math.round(haversineKm(here!, s) * 1000)} m</span>
+                  {/* A distance only from the person's own position: a typed city's centre is not where they are. */}
+                  {me && <span className="font-mono tabular-nums text-ink-muted">{Math.round(haversineKm(me, s) * 1000)} m</span>}
                 </button>
               </li>
             ))}
           </ul>
         )}
         {failed && (
-          <a href={osmUrl(here)} target="_blank" rel="noopener noreferrer" className={cn(glass, "inline-flex min-h-12 w-fit items-center rounded-full px-5 text-accent focus-visible:outline-2 focus-visible:outline-accent")}>
+          <a href={osmUrl(here)} target="_blank" rel="noopener noreferrer" className="hud-btn min-h-12 w-fit">
             {t.open}
           </a>
         )}
@@ -438,7 +645,7 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
       )}
 
       {!failed && (
-        <div className={cn(top, "absolute right-[max(0.75rem,env(safe-area-inset-right))] z-10 flex flex-col gap-2")}>
+        <div className={cn(top, "ms-ctl-stack absolute right-[max(0.75rem,env(safe-area-inset-right))] z-10")}>
           <button type="button" className={btn} onClick={() => zoom(1)} aria-label={t.zoomIn} disabled={!gm}><Plus aria-hidden className="size-5" /></button>
           <button type="button" className={btn} onClick={() => zoom(-1)} aria-label={t.zoomOut} disabled={!gm}><Minus aria-hidden className="size-5" /></button>
           <button type="button" className={btn} onClick={locate} aria-label={t.locate} disabled={!gm}><LocateFixed aria-hidden className="size-5" /></button>
@@ -446,18 +653,41 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
       )}
 
       {erdenet && (feed || feedDown) && (
-        <p className={cn(glass, onClose ? "top-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)]" : top, "pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] z-10 max-w-[calc(100%-5.5rem)] rounded px-2 py-0.5 text-ink-muted")}>
-          <span lang="mn">{ERDENET_CREDIT}</span>{" "}
-          {feedDown ? <span className="text-signal">· {t.down}</span> : <span className="font-mono tabular-nums text-ink">· {live} {t.live}</span>}
+        // The operator and the count. The green dot says the figure is a live one; the whole phrase is
+        // still there for screen readers.
+        <p className={cn(glass, onClose ? "top-[calc(max(0.75rem,env(safe-area-inset-top))+3.75rem)]" : top, "hud-readout pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] z-10 flex max-w-[calc(100%-5.5rem)] flex-wrap items-center gap-x-2 px-2 py-1")}>
+          {!feedDown && <Live />}
+          <span lang="mn">{ERDENET_CREDIT}</span>
+          {feedDown ? (
+            <span className="text-signal">· {t.down}</span>
+          ) : (
+            <>
+              <span aria-hidden>· {live} {t.buses}</span>
+              <span className="sr-only">{live} {t.live}</span>
+            </>
+          )}
         </p>
       )}
 
+      {/* The map centre and the zoom. Script writes the text as the map moves; it repeats what the map
+          shows, so it is kept out of what is read aloud. Raised clear of the credit line. */}
+      {gm && !failed && (
+        <span
+          ref={coordEl}
+          aria-hidden
+          className={cn(glass, "ms-coords left-[max(0.75rem,env(safe-area-inset-left))] bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+1.5rem)]")}
+        />
+      )}
+
       {sel && (
-        <div role="dialog" aria-label={sel.name} className={cn(glass, "absolute left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 max-h-[60%] overflow-auto rounded-md p-4")}>
+        <div role="dialog" aria-label={sel.name} className="ms-card absolute left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 max-h-[60%] overflow-auto p-4">
           <p className="sr-only" aria-live="polite" lang={erdenet ? "mn" : undefined}>{etaNote}</p>
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="uppercase tracking-[0.12em] text-ink-muted">{sel.kind === "taxi" ? t.taxi : sel.kind === "bus" ? t.bus : t.stop}</p>
+              <p className="hud-label">
+                <span aria-hidden className="hud-slash">{"//"}</span>
+                <span className="hud-label-text">{sel.kind === "taxi" ? t.taxi : sel.kind === "bus" ? t.bus : t.stop}</span>
+              </p>
               <h3 lang={sel.kind === "bus" || (sel.kind === "stop" && sel.id) ? "mn" : undefined} className={cn("text-lead", sel.kind === "bus" && "font-mono")}>{sel.name}</h3>
               {sel.kind === "stop" && sel.routes.length > 0 && <p lang={erdenet ? "mn" : undefined} className="font-mono text-accent">{sel.routes.join("  ")}</p>}
             </div>
@@ -465,16 +695,16 @@ export function LiveMap({ center, lang, stops = [], taxis = [], erdenet = false,
           </div>
           {bus && <BusSheet bus={bus} route={feed?.routes.find((r) => r.id === bus.routeId) ?? null} lang={lang} feedDown={feedDown} showPlate={false} />}
           {sel.kind === "taxi" && sel.phone && (
-            <a href={`tel:${sel.phone}`} className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-full bg-accent px-5 text-on-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+            <a href={`tel:${sel.phone}`} data-primary className="hud-btn mt-3 min-h-12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
               <Phone aria-hidden className="size-5" /> {t.call} <span className="font-mono tabular-nums">{sel.phone}</span>
             </a>
           )}
           {sel.kind === "stop" && eta && (
             eta === "down" ? <p className="mt-3 text-signal first-letter:uppercase">{t.down}</p> : eta.length ? (
-              <ul className="mt-3 space-y-1">
+              <ul className="mt-3">
                 {eta.map((a) => (
-                  <li key={`${a.bus}${a.route}`} className="flex items-center justify-between gap-3">
-                    <span className="flex items-center gap-2 font-mono"><span aria-hidden className="size-3 rounded-full" style={{ background: hex(a.color) }} /><span lang={erdenet ? "mn" : undefined}>{a.route}</span> <span className="text-ink-muted">{a.bus}</span>{a.ageS > 30 && <span className="text-ink-muted">· {age(new Date(polled - a.ageS * 1000).toISOString(), polled, lang)}</span>}</span>
+                  <li key={`${a.bus}${a.route}`} className="ms-card-row">
+                    <span className="flex items-center gap-2 font-mono"><span lang={erdenet ? "mn" : undefined}>{a.route}</span> <span className="text-ink-muted">{a.bus}</span>{a.ageS > 30 && <span className="text-ink-muted">· {age(new Date(polled - a.ageS * 1000).toISOString(), polled, lang)}</span>}</span>
                     <span className="font-mono tabular-nums text-accent">{a.minutes} {t.min} <span className="text-ink-muted">({t.approx})</span></span>
                   </li>
                 ))}

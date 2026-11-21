@@ -4,6 +4,7 @@ import { Check, Copy, Download } from "lucide-react";
 import { useState } from "react";
 import type { Lang } from "@/lib/lang";
 import type { TaskAction } from "@/lib/tools/types";
+import { Panel } from "@/components/v6/hud";
 
 const TEXT: Record<Lang, { code: string; draft: string; form: string; copy: string; copyAll: string; copied: string; download: string; empty: string }> = {
   mn: { code: "Код", draft: "Ноорог", form: "Маягт", copy: "Хуулах", copyAll: "Бүгдийг хуулах", copied: "Хуулсан", download: "Татах", empty: "Та бөглөнө" },
@@ -29,13 +30,18 @@ export function codeFileName(title: string, language: string): string {
 /** "Label: value" lines for Copy all (empty values stay empty). */
 export const formText = (fields: { label: string; value: string }[]): string => fields.map((f) => `${f.label}: ${f.value}`).join("\n");
 
-const BTN =
-  "press inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-line-strong bg-panel-2 px-4 text-body font-medium text-ink hover:bg-panel-3 focus-visible:outline-2 focus-visible:outline-accent";
+const BTN = "press hud-btn";
 
-/** Result of "On it": a code block (Copy, Download) or a filled-in form (Copy all). No syntax highlighting. */
-export function TaskCard({ action, lang }: { action: TaskAction; lang: Lang }) {
+/**
+ * Result of "On it": a code block (Copy, Download) or a filled-in form (Copy all). No syntax highlighting.
+ * An instrument panel like the rest: the kind of work in mono at the left of the header, the code in
+ * a hairline well, a form as hairline rows. `index`: the index printed at the right of the header.
+ */
+export function TaskCard({ action, lang, index }: { action: TaskAction; lang: Lang; index?: string }) {
   const t = TEXT[lang] ?? TEXT.en;
   const [copied, setCopied] = useState(false);
+  // Counts the copies made, so the scan line crosses the panel once per copy and not again when the label resets.
+  const [copies, setCopies] = useState(0);
   const isCode = action.type === "code";
   const fields = isCode ? [] : Array.isArray(action.fields) ? action.fields : [];
   if (isCode ? !action.code : !fields.length) return null;
@@ -44,6 +50,7 @@ export function TaskCard({ action, lang }: { action: TaskAction; lang: Lang }) {
     try {
       await navigator.clipboard.writeText(isCode ? action.code : formText(fields));
       setCopied(true);
+      setCopies((n) => n + 1);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       /* clipboard blocked: the text is on screen to select */
@@ -63,20 +70,17 @@ export function TaskCard({ action, lang }: { action: TaskAction; lang: Lang }) {
   const kind = !isCode ? t.form : action.language === "text" ? t.draft : `${t.code} / ${action.language}`;
 
   return (
-    <section className="hud flex min-w-0 flex-col gap-3 p-3 text-ink" aria-label={`${kind}: ${action.title}`}>
-      <header className="min-w-0">
-        <p className="text-label uppercase tracking-[0.12em] text-ink-muted">{kind}</p>
-        <p className="truncate text-body font-medium">{action.title}</p>
-      </header>
+    <Panel label={kind} index={index} heading="h3" reveal scanKey={copies} aria-label={`${kind}: ${action.title}`} className="cd-chat">
+      <p className="cd-title cd-wipe">{action.title}</p>
       {isCode ? (
-        <pre className={`max-h-96 overflow-auto rounded-md border border-line bg-black/50 p-3 font-mono text-small leading-relaxed ${action.language === "text" ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`} tabIndex={0}>
+        <pre className={`cd-well max-h-96 overflow-auto p-3 font-mono text-small leading-relaxed ${action.language === "text" ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`} tabIndex={0}>
           <code>{action.code}</code>
         </pre>
       ) : (
-        <dl className="flex flex-col divide-y divide-line rounded-md border border-line">
+        <dl className="cd-rows flex flex-col">
           {fields.map((f, i) => (
-            <div key={i} className="flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:gap-4">
-              <dt className="text-small text-ink-muted sm:w-2/5 sm:shrink-0">{f.label}</dt>
+            <div key={i} className="hud-row cd-field">
+              <dt className="cd-caption sm:w-2/5 sm:shrink-0">{f.label}</dt>
               <dd className={`min-w-0 text-body [overflow-wrap:anywhere] ${f.value ? "" : "text-ink-muted italic"}`}>{f.value || t.empty}</dd>
             </div>
           ))}
@@ -84,16 +88,17 @@ export function TaskCard({ action, lang }: { action: TaskAction; lang: Lang }) {
       )}
       <div className="flex flex-wrap gap-2" aria-live="polite">
         <button type="button" onClick={copy} className={BTN}>
-          <CopyIcon aria-hidden className="size-5" />
+          {/* The check draws itself in when the copy lands. */}
+          <CopyIcon aria-hidden className={copied ? "cd-drawn size-4" : "size-4"} />
           {copied ? t.copied : isCode ? t.copy : t.copyAll}
         </button>
         {isCode && (
           <button type="button" onClick={download} className={BTN}>
-            <Download aria-hidden className="size-5" />
+            <Download aria-hidden className="size-4" />
             {t.download}
           </button>
         )}
       </div>
-    </section>
+    </Panel>
   );
 }

@@ -104,7 +104,7 @@ export function CameraSheet(props: { lat: number; lng: number; lang: Lang; onClo
   }, [query]);
 
   return (
-    <Sheet open title={t.title} closeLabel={t.close} onClose={onClose}>
+    <Sheet open title={t.title} index="013" closeLabel={t.close} onClose={onClose}>
       <CameraPanel key={query} state={state} lang={lang} />
     </Sheet>
   );
@@ -159,7 +159,8 @@ export function CameraPanel({ state, lang }: { state: CameraState; lang: Lang })
   const clip = current?.kind === "image" && current.clip && (!isHls(current.clip) || hls) ? current.clip : null;
   const currentName = current ? cameraName(current, lang) : "";
   const osmCredit = state.cameras.find((c) => c.source === "osm")?.credit;
-  const row = "press flex min-h-12 w-full items-center gap-3 rounded-[var(--radius-md)] border border-line bg-panel-2 px-3 py-2 text-left hover:bg-panel-3";
+  // A hairline row; the one being watched carries the orange rule (the kit's .hud-row answers data-active).
+  const row = "hud-row flex min-h-12 w-full items-center gap-3 px-1 py-2 text-left active:bg-surface-2";
 
   return (
     <div className="flex flex-col gap-3">
@@ -168,11 +169,11 @@ export function CameraPanel({ state, lang }: { state: CameraState; lang: Lang })
           {current.kind === "image" ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element -- remote snapshot from an allow-listed host */}
-              <img src={current.url} alt={t.kinds.image} loading="lazy" referrerPolicy="no-referrer" className="w-full rounded-[var(--radius-md)] border border-line bg-bg" />
+              <img src={current.url} alt={t.kinds.image} loading="lazy" referrerPolicy="no-referrer" className="w-full rounded-[var(--radius-sm)] border border-hair-strong bg-bg" />
               {clip && (
                 <>
                   <p className="text-small text-ink-muted">{isHls(clip) ? t.stream : t.clip}</p>
-                  <video src={clip} controls muted playsInline preload="none" aria-label={`${currentName}: ${isHls(clip) ? t.stream : t.clip}`} className="w-full rounded-[var(--radius-md)] border border-line bg-bg" />
+                  <video src={clip} controls muted playsInline preload="none" aria-label={`${currentName}: ${isHls(clip) ? t.stream : t.clip}`} className="w-full rounded-[var(--radius-sm)] border border-hair-strong bg-bg" />
                 </>
               )}
             </>
@@ -187,7 +188,7 @@ export function CameraPanel({ state, lang }: { state: CameraState; lang: Lang })
               loading="lazy"
               // YouTube's player needs a Referer (else "Error 153"); the city page gets none.
               referrerPolicy={current.kind === "video" ? "strict-origin-when-cross-origin" : "no-referrer"}
-              className={"w-full rounded-[var(--radius-md)] border border-line bg-bg " + (current.kind === "video" ? "aspect-video" : "h-[min(60dvh,560px)] min-h-[320px]")}
+              className={"w-full rounded-[var(--radius-sm)] border border-hair-strong bg-bg " + (current.kind === "video" ? "aspect-video" : "h-[min(60dvh,560px)] min-h-[320px]")}
             />
           )}
           <figcaption className="text-small text-ink-muted">
@@ -200,13 +201,13 @@ export function CameraPanel({ state, lang }: { state: CameraState; lang: Lang })
 
       {state.partly && <p className="text-small text-ink-muted">{t.partly}</p>}
 
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col border-t border-hair">
         {state.cameras.map((c) => {
           const body = (
             <>
               <span className="min-w-0 flex-1">
                 <span className="block text-body text-ink [overflow-wrap:anywhere]">{cameraName(c, lang)}</span>
-                <span className="block text-small text-ink-muted">
+                <span data-muted className="hud-readout block">
                   {t.kinds[c.kind]} · <span className="font-mono tabular-nums">{c.distanceKm.toFixed(1)} {t.km}</span> · {c.credit}
                 </span>
               </span>
@@ -216,12 +217,12 @@ export function CameraPanel({ state, lang }: { state: CameraState; lang: Lang })
           return (
             <li key={c.id}>
               {c.kind === "link" ? (
-                <a href={c.url} target="_blank" rel="noopener noreferrer" className={row}>
+                <a href={c.url} target="_blank" rel="noopener noreferrer" data-shift className={row}>
                   {body}
                   <span className="sr-only">({t.open}, {t.newTab})</span>
                 </a>
               ) : (
-                <button type="button" aria-pressed={c.id === current?.id} onClick={() => setPicked(c.id)} className={row}>
+                <button type="button" aria-pressed={c.id === current?.id} data-active={c.id === current?.id ? "" : undefined} data-shift onClick={() => setPicked(c.id)} className={row}>
                   {body}
                 </button>
               )}

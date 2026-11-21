@@ -3,15 +3,24 @@
 // (dashed, e.g. Erdenet minutes worked out from live bus positions) or Scheduled (grey, no dot).
 // Stops with no timetable (OpenStreetMap) are listed as "No timetable data", never with minutes; a city
 // with nothing gets a named empty state.
+//
+// Drawn as an instrument panel: the count of buses on the map is the panel's big figure, arrivals
+// are hairline rows whose minutes roll as they count down, and each list wipes in row by row the
+// first time it is seen. A reading that is live carries the green dot; the word itself is kept for
+// screen readers only, so the page does not print it once per row.
 
 import { ArrowRight, Bus } from "lucide-react";
 import type { Ambient } from "@/lib/ambient-types";
 import { ERDENET_CREDIT } from "@/lib/geo";
 import type { Lang } from "@/lib/lang";
+import { UI } from "@/lib/ui-text";
 import { cn } from "@/lib/utils";
 import { ageS, Card, LiveDot, type CardState, type Provenance } from "@/components/v6/Card";
 import { distanceText } from "@/components/v6/CitySheet";
-import { fill, named, textFor } from "@/components/v6/text";
+import { StaggerRows } from "@/components/aspire/NewsStrip";
+import { Odometer } from "@/components/v6/hud";
+import { fill, letterOf, named, textFor } from "@/components/v6/text";
+import { Counted } from "@/components/v6/TrafficCard";
 
 export type Coverage = "live" | "scheduled" | "static" | "none";
 
@@ -87,7 +96,8 @@ interface TransitCardProps {
   city?: string | null;
   prov?: Provenance | null;
   state?: CardState;
-  index?: number;
+  /** The panel's index as printed at the right of its header ("005"). A plain number only sets the entrance order. */
+  index?: string | number;
   onRetry?: () => void;
   onViewRoutes: () => void;
   className?: string;
@@ -113,73 +123,89 @@ export function TransitCard({ lang, now, coverage, departures, stopName, walkMin
   const live = liveBuses && liveBuses.count > 0 && (ageS(liveBuses.at, now) ?? 0) <= LIVE_MAX_S ? liveBuses.count : 0;
   const bare = coverage === "static" ? (stops ?? []).slice(0, 3) : [];
   const shownState: CardState = state === "ready" && !rows.length && !live && !bare.length ? "empty" : state;
+  // A row is named by its line and direction, not by the snapshot it came from: the next snapshot
+  // then updates the same row, and its minutes roll to the new figure.
+  const taken = new Map<string, number>();
+  const rowKey = (d: Departure): string => {
+    const base = `${d.route}|${d.headsign ?? ""}`;
+    const n = taken.get(base) ?? 0;
+    taken.set(base, n + 1);
+    return `${base}|${n}`;
+  };
 
   return (
     <Card title={t.transit} icon={<Bus />} lang={lang} state={shownState} emptyText={emptyText} prov={prov} onRetry={onRetry}
       index={index}
       className={className}
       footer={
-        <button type="button" onClick={onViewRoutes} className="press flex min-h-11 w-full items-center justify-between text-copy text-ink">
+        <button type="button" onClick={onViewRoutes} className="press hud-row cd-row-link readout items-center text-readout">
           {t.viewRoutes}
-          <ArrowRight aria-hidden className="size-4" />
+          <ArrowRight aria-hidden className="cd-row-mark size-4" />
         </button>
       }
     >
+      {live > 0 && (
+        // The figure rolls when the count changes. A screen reader hears the whole sentence, with the
+        // word "live" in it; on screen the green dot stands for that word.
+        <p className="cd-count-row">
+          <Odometer value={live} label={fill(t.liveBuses, { n: live }, lang)} className="cd-count" />
+          <span aria-hidden className="cd-count-caption">
+            <LiveDot age={ageS(liveBuses?.at, now)} />
+            {fill((UI[lang] ?? UI.en).cards.busesOn, { n: live }, lang)}
+          </span>
+        </p>
+      )}
       {!bare.length && (stopName || walk != null) && (
-        <p className="text-meta text-ink-muted [overflow-wrap:anywhere]">
+        <p className={cn("cd-caption", live > 0 && "mt-3")}>
           {stopName}
           {stopName && walk != null && " · "}
           {walk != null && fill(t.walk, { n: walk })}
         </p>
       )}
       {bare.length > 0 && (
-        <ul className="divide-y divide-line">
-          {bare.map((s) => (
-            <li key={`${s.name}-${s.distanceM}`} className="flex min-h-11 items-center gap-3 py-1.5" data-kind="static">
-              <span className="min-w-0 flex-1 text-copy text-ink [overflow-wrap:anywhere]">
-                {s.name}
-              </span>
-              {distanceText(s.distanceM, lang) && <span className="num shrink-0 text-meta text-ink-faint">{distanceText(s.distanceM, lang)}</span>}
-              <span className="shrink-0 text-meta text-ink-muted">{t.noTimetable}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          {/* Said once for the list, not once per stop. */}
+          <p className={cn("cd-caption mb-1", live > 0 && "mt-3")}>{t.noTimetable}</p>
+          <StaggerRows as="ul" className="cd-rows">
+            {bare.map((s, i) => (
+              <li key={`${s.name}-${s.distanceM}`} className="hud-row flex min-h-11 items-center gap-3 py-1.5" data-kind="static">
+                <span aria-hidden className="hud-letter">{`${letterOf(i)}.`}</span>
+                <span className="min-w-0 flex-1 text-copy text-ink [overflow-wrap:anywhere]">
+                  {s.name}
+                </span>
+                {distanceText(s.distanceM, lang) && <span className="readout num shrink-0 text-meta text-ink-faint">{distanceText(s.distanceM, lang)}</span>}
+              </li>
+            ))}
+          </StaggerRows>
+        </>
       )}
       {leave != null && (
-        <p className="num mt-1 text-[1.25rem] font-medium text-ink">{leave <= 0 ? t.leaveNow : fill(t.leaveIn, { n: leave })}</p>
+        <p className="cd-leave cd-window">{leave <= 0 ? t.leaveNow : <Counted text={fill(t.leaveIn, { n: leave })} n={leave} />}</p>
       )}
       {rows.length > 0 && (
-        <ul className="mt-2 divide-y divide-line">
+        <StaggerRows as="ul" className="cd-rows cd-arrivals">
           {rows.map(({ d, left }) => {
             const m = Math.floor(left);
             return (
-              <li key={`${d.route}-${d.at}-${d.minutes}`} className="flex min-h-11 items-center gap-3 py-1.5" data-kind={d.kind}>
-                <span
-                  className="num min-w-9 shrink-0 rounded-md bg-surface-3 px-1.5 py-0.5 text-center text-meta text-ink"
-                  style={hex(d.color) ? { boxShadow: `inset 3px 0 0 ${hex(d.color)}` } : undefined}
-                >
+              <li key={rowKey(d)} className="hud-row cd-arrival" data-kind={d.kind}>
+                <span className="cd-route" style={hex(d.color) ? { boxShadow: `inset 3px 0 0 ${hex(d.color)}` } : undefined}>
                   {d.route}
                 </span>
                 <span className="min-w-0 flex-1 text-copy text-ink [overflow-wrap:anywhere]">
                   {d.headsign ?? ""}
                 </span>
-                <span className="flex shrink-0 items-center gap-1.5 text-right">
+                <span className="cd-minutes">
                   {d.kind === "live" && <LiveDot />}
-                  <span className={cn("num text-copy font-medium", d.kind === "live" ? "text-live" : d.kind === "scheduled" ? "text-sched" : "text-ink underline decoration-dashed")}>
-                    {m < 1 ? t.due : `${m} ${t.min}`}
+                  {/* An estimate keeps its dashed line; it sits under the whole figure, digits included. */}
+                  <span className={cn("cd-minutes-figure cd-window", d.kind === "live" ? "text-live" : d.kind === "scheduled" ? "text-sched" : "border-b border-dashed border-ink-muted text-ink")}>
+                    {m < 1 ? t.due : <Counted text={`${m} ${t.min}`} n={m} />}
                   </span>
-                  <span className="text-meta text-ink-faint">{t[d.kind]}</span>
+                  <span className={d.kind === "live" ? "sr-only" : "readout text-meta text-ink-faint"}>{t[d.kind]}</span>
                 </span>
               </li>
             );
           })}
-        </ul>
-      )}
-      {live > 0 && (
-        <p className="mt-2 flex items-center gap-2 text-meta text-ink-muted">
-          <LiveDot />
-          {fill(t.liveBuses, { n: live }, lang)}
-        </p>
+        </StaggerRows>
       )}
     </Card>
   );

@@ -1,7 +1,9 @@
 "use client";
 
-import { Newspaper, RotateCw, Sunrise, Volume2 } from "lucide-react";
+import { RotateCw, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Panel } from "@/components/v6/hud";
+import { letterOf } from "@/components/v6/text";
 import { deviceTimeZone, localDate, shouldBrief } from "@/lib/briefing-day";
 import { detectTextLanguage, HTML_LANG, type Lang } from "@/lib/lang";
 import type { Headline } from "@/lib/news";
@@ -27,7 +29,11 @@ const cleanHeadlines = (v: unknown): Headline[] =>
     .filter((h): h is Headline => !!h && typeof h.title === "string" && typeof h.source === "string" && typeof h.url === "string" && /^https:\/\//.test(h.url))
     .slice(0, 3);
 
-/** The morning briefing, on the same panel material as the other result cards. */
+/**
+ * The morning briefing, drawn as the other instrument panels are: its name in mono at the left of
+ * the header, the replay control at the right, corner brackets because it opens the day, and the
+ * headlines it speaks as lettered rows.
+ */
 export function BriefingCard({
   text,
   t,
@@ -37,9 +43,12 @@ export function BriefingCard({
   headlines = [],
   lang = "en",
   newTab = "opens in a new tab",
+  index,
 }: {
   text: string;
   t: T;
+  /** The panel's index as printed at the right of its header. */
+  index?: string;
   /** The briefing's language: the hint for each headline's own language. */
   lang?: Lang;
   /** Said after each headline link ("opens in a new tab"), in the app's language. */
@@ -52,36 +61,32 @@ export function BriefingCard({
   onReconnect?: () => void;
 }) {
   return (
-    <div className="panel rounded-lg p-5">
-      <div className="mb-3 flex items-center gap-3">
-        <span className="grid size-12 shrink-0 place-items-center rounded-md border border-line bg-panel-2 text-signal" aria-hidden>
-          <Sunrise className="size-6" />
-        </span>
-        <h2 className="min-w-0 flex-1 text-label tracking-[0.08em] text-ink-muted uppercase">{t.briefing}</h2>
-        {onReplay && (
-          <button
-            type="button"
-            onClick={onReplay}
-            aria-label={t.repeat}
-            title={t.repeat}
-            className="press grid size-12 shrink-0 place-items-center rounded-full border border-line bg-panel-2 text-ink-muted hover:bg-panel-3 hover:text-ink"
-          >
-            <Volume2 className="size-6" aria-hidden />
+    <Panel
+      label={t.briefing}
+      index={index}
+      brackets
+      reveal
+      className="cd-chat"
+      action={
+        onReplay && (
+          <button type="button" onClick={onReplay} aria-label={t.repeat} title={t.repeat} className="press hud-btn" data-square>
+            <Volume2 className="size-5" aria-hidden />
           </button>
-        )}
-      </div>
+        )
+      }
+    >
       <p className="max-w-[65ch] text-reply text-ink">{text}</p>
       {headlines.length > 0 && (
-        <ul className="mt-3 divide-y divide-line border-t border-line">
-          {headlines.map((h) => (
-            <li key={h.url}>
-              <a href={h.url} target="_blank" rel="noopener noreferrer" className="press flex min-h-12 items-start gap-2 py-2 hover:text-hud focus-visible:text-hud">
-                <Newspaper aria-hidden className="mt-1 size-4 shrink-0 text-hud" />
-                <span className="min-w-0">
+        <ul className="cd-rows cd-shove">
+          {headlines.map((h, i) => (
+            <li key={h.url} className="hud-row" data-shift>
+              <a href={h.url} target="_blank" rel="noopener noreferrer" className="press cd-row-link">
+                <span aria-hidden className="hud-letter">{`${letterOf(i)}.`}</span>
+                <span className="cd-news-text">
                   <span lang={HTML_LANG[detectTextLanguage(h.title, lang)]} className="line-clamp-2 text-body text-ink">
                     {h.title}
                   </span>
-                  <span className="block font-mono text-label text-ink-faint">{h.source}</span>
+                  <span className="cd-caption">{h.source}</span>
                   <span className="sr-only">, {newTab}</span>
                 </span>
               </a>
@@ -90,15 +95,11 @@ export function BriefingCard({
         </ul>
       )}
       {gmailError && onReconnect && (
-        <button
-          type="button"
-          onClick={onReconnect}
-          className="press mt-4 inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-line-strong bg-panel-2 px-5 text-body font-medium text-ink hover:bg-panel-3"
-        >
-          <RotateCw className="size-5" aria-hidden /> {t.reconnectGmail}
+        <button type="button" onClick={onReconnect} className="press hud-btn self-start">
+          <RotateCw className="size-4" aria-hidden /> {t.reconnectGmail}
         </button>
       )}
-    </div>
+    </Panel>
   );
 }
 

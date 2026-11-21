@@ -1,0 +1,823 @@
+/*
+ * The instrument parts of the signed-in app (components/v6/hud.tsx): the hairline panel, rolling
+ * figures, decoding lines, gauges, brackets, the scan line, the tick strip, level bars, and the
+ * small set of shared controls (buttons, rows, tags). Black, off-white and one orange; colours,
+ * radii and the easing are the app's tokens (app/globals.css @theme).
+ *
+ * Rules sit in the components layer, so a Tailwind utility on the same element still wins. The
+ * layer order is repeated here so it holds whichever stylesheet the browser reads first.
+ *
+ * Every rule below describes a part at rest, finished: that is the server's HTML, a browser without
+ * JavaScript, reduced motion and Calm mode. Motion is started by script (hud.tsx) and each run ends
+ * on this resting state. The few waiting states ([data-hud-reveal], [data-hud-gauge],
+ * [data-hud-lines], [data-hud-decode]) are attributes that script alone sets, and only when motion
+ * is allowed. Hover answers live inside a fine-pointer query: a phone has no pointer effects.
+ */
+@layer theme, base, components, utilities;
+
+/* The pointer's place inside a lit box. Not inherited: writing them restyles that one box, never
+   the content inside it. */
+@property --hud-mx {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: -999px;
+}
+@property --hud-my {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: -999px;
+}
+
+@layer components {
+  /* ---------------------------------------------------------------- */
+  /* Panel                                                             */
+  /* ---------------------------------------------------------------- */
+
+  .hud-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    min-width: 0;
+    padding: 1.25rem;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-hair);
+    border-radius: var(--radius-sm);
+    color: var(--color-ink);
+    overflow-wrap: break-word;
+  }
+  /* The faint giant index of a card (Card.tsx): under everything in the panel, clipped to it. */
+  .hud-panel.hud-cv {
+    isolation: isolate;
+  }
+  .hud-ghost {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    pointer-events: none;
+    border-radius: inherit;
+  }
+  .hud-ghost > span {
+    display: block;
+    margin: 0 -0.04em -0.2em 0;
+    font-family: var(--font-display);
+    font-size: clamp(6rem, 10vw, 9rem);
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: rgb(221 221 221 / 0.07);
+  }
+  /* It drifts 8 px against the scroll while its panel crosses the screen (compositor timeline). */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      :root:not([data-calm="true"]) .hud-ghost > span {
+        animation: hud-ghost-drift linear both;
+        animation-timeline: view();
+      }
+    }
+  }
+  @keyframes hud-ghost-drift {
+    from {
+      transform: translateY(-8px);
+    }
+    to {
+      transform: translateY(8px);
+    }
+  }
+  /* Cards off screen skip layout and paint until they come near (perf, aggression spec section 4). */
+  .hud-panel.hud-cv {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 320px;
+  }
+
+  /* A card keeps its own class for the code that looks for it; its shape is the panel's. */
+  .hud-panel.v6-card {
+    border-color: var(--color-hair);
+    border-radius: var(--radius-sm);
+    box-shadow: none;
+  }
+  .hud-panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 1.5rem;
+  }
+  .hud-panel-tools {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  /* The mono label: a panel's name, a field's name, a telemetry line. */
+  .hud-label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink);
+  }
+  .hud-label-text {
+    position: relative;
+    min-width: 0;
+  }
+  /* The bar wipe on a panel label (set once, on first view): the line opens in 180 ms behind an orange
+     bar, which draws back to the right 90 ms later. Clip and transform only: both stay on the compositor. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-calm="true"]) .hud-label-text[data-kick] {
+      animation: hud-kick-open 180ms cubic-bezier(0.215, 0.61, 0.355, 1) var(--kick-d, 0ms) backwards;
+    }
+    :root:not([data-calm="true"]) .hud-label-text[data-kick]::after {
+      content: "";
+      position: absolute;
+      inset: -1px -2px;
+      background-color: var(--color-accent);
+      transform: scaleX(0);
+      transform-origin: 100% 50%;
+      pointer-events: none;
+      animation: hud-kick-bar 220ms cubic-bezier(0.645, 0.045, 0.355, 1) calc(var(--kick-d, 0ms) + 90ms) backwards;
+    }
+  }
+  @keyframes hud-kick-open {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 -4px 0 0);
+    }
+  }
+  @keyframes hud-kick-bar {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+  /* The mark before a label. Orange only ever sits on the panel's near-black here. */
+  .hud-slash {
+    flex-shrink: 0;
+    color: var(--color-accent);
+  }
+  .hud-index {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink-muted);
+  }
+  .hud-index[data-active] {
+    color: var(--color-accent);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Pointer light                                                     */
+  /* ---------------------------------------------------------------- */
+
+  /* Zero specificity: a box that is already absolute or fixed stays so. */
+  :where([data-hud-spot]) {
+    position: relative;
+  }
+  /* A ring one pixel wide over the border, lit near the pointer. The mask keeps only the ring. */
+  [data-hud-spot]::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    padding: 1px;
+    border-radius: inherit;
+    background: radial-gradient(11rem circle at var(--hud-mx) var(--hud-my), rgb(221 221 221 / 0.62), rgb(221 221 221 / 0) 70%);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    opacity: 0;
+    transition: opacity 220ms var(--ease-quart);
+    pointer-events: none;
+  }
+  [data-hud-spot="lit"]::after {
+    opacity: 1;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Live dot                                                          */
+  /* ---------------------------------------------------------------- */
+
+  .hud-live {
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+    align-self: center;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--color-live);
+  }
+  /* The ring that pulses. At rest it is not there; script runs it three times on a change. */
+  .hud-live::after,
+  .v6-live-dot.hud-live::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--color-live);
+    opacity: 0;
+    animation: none;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Brackets                                                          */
+  /* ---------------------------------------------------------------- */
+
+  .hud-brackets {
+    position: absolute;
+    inset: var(--hud-bracket-inset, 0.5rem);
+    z-index: 1;
+    pointer-events: none;
+    color: var(--hud-bracket-color, var(--color-hud-line));
+  }
+  .hud-brackets > i {
+    position: absolute;
+    width: var(--hud-bracket-size, 0.75rem);
+    height: var(--hud-bracket-size, 0.75rem);
+    border: 0 solid currentColor;
+  }
+  .hud-brackets > i:nth-child(1) {
+    top: 0;
+    left: 0;
+    border-top-width: 1px;
+    border-left-width: 1px;
+    transform-origin: 0 0;
+  }
+  .hud-brackets > i:nth-child(2) {
+    top: 0;
+    right: 0;
+    border-top-width: 1px;
+    border-right-width: 1px;
+    transform-origin: 100% 0;
+  }
+  .hud-brackets > i:nth-child(3) {
+    right: 0;
+    bottom: 0;
+    border-right-width: 1px;
+    border-bottom-width: 1px;
+    transform-origin: 100% 100%;
+  }
+  .hud-brackets > i:nth-child(4) {
+    bottom: 0;
+    left: 0;
+    border-bottom-width: 1px;
+    border-left-width: 1px;
+    transform-origin: 0 100%;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Scan line                                                         */
+  /* ---------------------------------------------------------------- */
+
+  .hud-scan {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  /* A box the size of the parent with one lit edge: moving the box by its own size carries that
+     edge from one side to the other. Invisible at rest. */
+  .hud-scan > i {
+    position: absolute;
+    inset: 0;
+    border: 0 solid var(--color-accent);
+    opacity: 0;
+  }
+  .hud-scan[data-axis="x"] > i {
+    border-right-width: 1px;
+  }
+  .hud-scan[data-axis="y"] > i {
+    border-bottom-width: 1px;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Reveal, line reveal                                               */
+  /* ---------------------------------------------------------------- */
+
+  /* Waiting to be seen. Opacity, not clip-path: the observer must still find the box. */
+  [data-hud-reveal="wait"],
+  [data-hud-reveal-children="wait"] > * {
+    opacity: 0;
+  }
+  .hud-line {
+    display: block;
+    overflow: hidden;
+    /* Room for descenders inside the mask, given back below so the leading does not change. */
+    padding-bottom: 0.12em;
+    margin-bottom: -0.12em;
+  }
+  .hud-line-in {
+    display: block;
+  }
+  [data-hud-lines="wait"] .hud-line-in {
+    transform: translateY(110%);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Odometer                                                          */
+  /* ---------------------------------------------------------------- */
+
+  .hud-odo {
+    display: inline-block;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-odo-row {
+    display: inline-block;
+  }
+  .hud-odo-cell {
+    display: inline-block;
+    position: relative;
+  }
+  .hud-odo-reel {
+    display: block;
+    position: relative;
+  }
+  .hud-odo-now,
+  .hud-odo-sep {
+    display: inline-block;
+  }
+  /* The digit that left and the digit that would come next: one row above and below, unseen at
+     rest and never brighter than a tenth while a roll runs. */
+  .hud-odo-ghost {
+    position: absolute;
+    right: 0;
+    left: 0;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    user-select: none;
+  }
+  .hud-odo-old,
+  [data-dir="down"] > .hud-odo-reel > .hud-odo-next {
+    top: auto;
+    bottom: 100%;
+  }
+  .hud-odo-next,
+  [data-dir="down"] > .hud-odo-reel > .hud-odo-old {
+    top: 100%;
+    bottom: auto;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Decode                                                            */
+  /* ---------------------------------------------------------------- */
+
+  .hud-decode {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+  }
+  .hud-decode-fx {
+    position: absolute;
+    inset: 0;
+    white-space: inherit;
+    pointer-events: none;
+    user-select: none;
+  }
+  /* While the scramble is painted the real text is unseen, not removed: it is still read aloud. */
+  [data-hud-decode] > .hud-decode-text {
+    opacity: 0;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Gauge                                                             */
+  /* ---------------------------------------------------------------- */
+
+  .hud-gauge {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    container-type: inline-size;
+    color: var(--color-ink);
+  }
+  .hud-gauge > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  /* The arc: --hud-fill of the way round, from twelve o'clock. The circle's pathLength is 1, so
+     these are shares of the way round; lengths, because every browser takes a length in calc(). */
+  .hud-arc {
+    stroke: var(--color-accent);
+    stroke-width: 2.4;
+    stroke-dasharray: 1px;
+    stroke-dashoffset: calc(1px - var(--hud-fill, 0) * 1px);
+    transition: stroke-dashoffset 900ms var(--ease-quart);
+  }
+  .hud-arc-end {
+    stroke: var(--color-accent);
+    stroke-width: 0.8;
+    transform: rotate(calc(var(--hud-fill, 0) * 360deg));
+    transition: transform 900ms var(--ease-quart);
+  }
+  /* Held at zero until the gauge is seen. Letting go is what draws the arc: the transition above
+     applies from the moment the attribute is removed. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-calm="true"]) .hud-gauge[data-hud-gauge] {
+      --hud-fill: 0 !important;
+    }
+  }
+  .hud-gauge[data-hud-gauge] :is(.hud-arc, .hud-arc-end) {
+    transition: none;
+  }
+  .hud-gauge-core {
+    position: relative;
+    display: grid;
+    place-items: center;
+    max-width: 78%;
+    text-align: center;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Tick strip, bars                                                  */
+  /* ---------------------------------------------------------------- */
+
+  /* Ticks are drawn as a repeating one-pixel stripe; every fifth one is full height. */
+  .hud-ticks,
+  .hud-ticks-fill {
+    background-image:
+      repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px var(--hud-tick-gap, 0.375rem)),
+      repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px calc(var(--hud-tick-gap, 0.375rem) * 5));
+    background-size:
+      100% 55%,
+      100% 100%;
+    background-position: left bottom;
+    background-repeat: no-repeat;
+  }
+  .hud-ticks {
+    position: relative;
+    display: block;
+    height: 0.625rem;
+    overflow: hidden;
+    color: rgb(221 221 221 / 0.24);
+  }
+  .hud-ticks-window {
+    position: absolute;
+    inset: 0;
+    display: block;
+    overflow: hidden;
+  }
+  .hud-ticks-fill {
+    position: absolute;
+    inset: 0;
+    display: block;
+    color: var(--color-accent);
+  }
+
+  .hud-bars {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 1.25rem;
+    color: var(--color-accent);
+  }
+  .hud-bars > i {
+    display: block;
+    width: 2px;
+    height: 100%;
+    background-color: currentColor;
+    transform-origin: 50% 50%;
+  }
+
+  .hud-magnetic {
+    display: inline-flex;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Shared type                                                       */
+  /* ---------------------------------------------------------------- */
+
+  /* The giant figure: the temperature, a count, an index value. */
+  .hud-giant {
+    font-family: var(--font-sans);
+    font-size: clamp(6rem, 14vw, 12.5rem);
+    font-weight: 400;
+    line-height: 0.9;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A panel's own figure, sized by the panel. */
+  .hud-figure {
+    font-family: var(--font-sans);
+    font-size: clamp(2.75rem, 5vw, 4.5rem);
+    font-weight: 500;
+    line-height: 0.9;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-headline {
+    font-family: var(--font-sans);
+    font-size: clamp(2.5rem, 5vw, 4.5rem);
+    font-weight: 500;
+    line-height: 0.92;
+    letter-spacing: -0.05em;
+  }
+  /* A telemetry line: mono, uppercase, for values and captions of 12 px. */
+  .hud-readout {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+  }
+  .hud-readout[data-muted] {
+    color: var(--color-ink-muted);
+  }
+  /* The letter a lettered row starts with (A. B. C.). On near-black surfaces only. */
+  .hud-letter {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--color-accent);
+  }
+  /* A small boxed mono word: a category, a state, the Example mark. */
+  .hud-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.375rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-xs);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.35;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink);
+  }
+  /* A telemetry block: its content between a `//` line and a `};` line. */
+  .hud-frame::before,
+  .hud-frame::after {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.6;
+    color: var(--color-ink-muted);
+    content: "//";
+    /* The empty alternative keeps the two marks out of what is read aloud, where it is understood. */
+    content: "//" / "";
+  }
+  .hud-frame::after {
+    content: "};";
+    content: "};" / "";
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Shared controls                                                   */
+  /* ---------------------------------------------------------------- */
+
+  /* The rectangular mono button. Hairline by default; [data-primary] is the one orange control of
+     a screen, with black text. Both turn off-white with black text under the pointer. */
+  .hud-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+    padding: 0 1rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    transition:
+      background-color 180ms var(--ease-quart),
+      border-color 180ms var(--ease-quart),
+      color 180ms var(--ease-quart);
+  }
+  .hud-btn[data-primary] {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  /* A square button for one icon. */
+  .hud-btn[data-square] {
+    width: 2.75rem;
+    padding: 0;
+  }
+  .hud-btn:disabled,
+  .hud-btn[aria-disabled="true"] {
+    opacity: 0.5;
+  }
+  .hud-btn[aria-pressed="true"],
+  .hud-btn[aria-current]:not([aria-current="false"]) {
+    border-color: var(--color-accent);
+  }
+
+  /* A hairline row of a list. The orange rule along its foot grows from the left for the row under
+     the pointer, the focused one and the current one. */
+  .hud-row {
+    position: relative;
+    border-bottom: 1px solid var(--color-hair);
+    transition: translate 200ms var(--ease-quart);
+  }
+  .hud-row::after,
+  .hud-rule::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 1px;
+    background-color: var(--color-accent);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    transition: transform 240ms var(--ease-quart);
+    pointer-events: none;
+  }
+  /* The same rule for anything else that should carry it (a tab, a link). */
+  .hud-rule {
+    position: relative;
+  }
+  .hud-rule::after {
+    bottom: 0;
+  }
+  :is(.hud-row, .hud-rule):is(:focus-visible, :focus-within, [data-active], [aria-current]:not([aria-current="false"]), [aria-selected="true"])::after {
+    transform: scaleX(1);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hud-panel {
+      transition: border-color 220ms var(--ease-quart);
+    }
+    .hud-panel:hover {
+      border-color: var(--color-hair-strong);
+    }
+    .hud-btn:hover:not(:disabled, [aria-disabled="true"]) {
+      border-color: var(--color-ink);
+      color: var(--color-on-accent);
+    }
+    /* The fill under the pointer comes in as a stepped wipe (six hard steps in 200 ms): it reads as
+       pixels landing, not as a fade. Clip-path only, so it stays on the compositor; leaving retargets. */
+    .hud-btn {
+      isolation: isolate;
+    }
+    .hud-btn::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      z-index: -1;
+      border-radius: inherit;
+      background-color: var(--color-ink);
+      clip-path: inset(0 100% 0 0);
+      transition: clip-path 200ms steps(6, end);
+      pointer-events: none;
+    }
+    .hud-btn:hover:not(:disabled, [aria-disabled="true"])::before {
+      clip-path: inset(0 0 0 0);
+    }
+    /* A hairline button fills orange; the orange one fills off-white. */
+    .hud-btn:not([data-primary])::before {
+      background-color: var(--color-accent);
+    }
+    .hud-btn:not([data-primary]):hover:not(:disabled, [aria-disabled="true"]) {
+      border-color: var(--color-accent);
+    }
+    :is(.hud-row, .hud-rule):hover::after {
+      transform: scaleX(1);
+    }
+    .hud-row[data-shift]:hover {
+      translate: 4px 0;
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Preferences                                                       */
+  /* ---------------------------------------------------------------- */
+
+  /* Reduced motion or Calm mode: nothing waits and nothing travels. Script already holds back; this
+     covers a preference that changes while a part is waiting. Colours may still change on hover. */
+  @media (prefers-reduced-motion: reduce) {
+    [data-hud-reveal="wait"],
+    [data-hud-reveal-children="wait"] > * {
+      opacity: 1;
+    }
+    [data-hud-lines="wait"] .hud-line-in {
+      transform: none;
+    }
+    [data-hud-decode] > .hud-decode-text {
+      opacity: 1;
+    }
+    [data-hud-decode] > .hud-decode-fx {
+      display: none;
+    }
+    .hud-btn::before,
+    .hud-arc,
+    .hud-arc-end,
+    .hud-row,
+    .hud-row::after,
+    .hud-rule::after {
+      transition: none;
+    }
+    .hud-row[data-shift]:hover {
+      translate: none;
+    }
+    [data-hud-spot]::after {
+      display: none;
+    }
+  }
+  :root[data-calm="true"] .hud-btn::before {
+    transition: none;
+  }
+  :root[data-calm="true"] :is([data-hud-reveal="wait"], [data-hud-reveal-children="wait"] > *) {
+    opacity: 1;
+  }
+  :root[data-calm="true"] [data-hud-lines="wait"] .hud-line-in {
+    transform: none;
+  }
+  :root[data-calm="true"] [data-hud-decode] > .hud-decode-text {
+    opacity: 1;
+  }
+  :root[data-calm="true"] [data-hud-decode] > .hud-decode-fx {
+    display: none;
+  }
+  :root[data-calm="true"] :is(.hud-arc, .hud-arc-end, .hud-row),
+  :root[data-calm="true"] .hud-row::after,
+  :root[data-calm="true"] .hud-rule::after {
+    transition: none;
+  }
+  :root[data-calm="true"] .hud-row[data-shift]:hover {
+    translate: none;
+  }
+  :root[data-calm="true"] [data-hud-spot]::after {
+    display: none;
+  }
+
+  /* More contrast: hairlines step up to the solid line colours. */
+  @media (prefers-contrast: more) {
+    .hud-panel,
+    .hud-panel.v6-card,
+    .hud-row {
+      border-color: var(--color-line-strong);
+    }
+    .hud-btn,
+    .hud-tag {
+      border-color: var(--color-ink-muted);
+    }
+    .hud-ticks {
+      color: var(--color-ink-muted);
+    }
+  }
+
+  /* Windows high contrast: edges and the arc take system colours. */
+  @media (forced-colors: active) {
+    .hud-panel,
+    .hud-btn,
+    .hud-tag,
+    .hud-row {
+      border-color: CanvasText;
+    }
+    .hud-arc,
+    .hud-arc-end {
+      stroke: Highlight;
+    }
+    .hud-row::after,
+    .hud-rule::after {
+      background-color: Highlight;
+    }
+    [data-hud-spot]::after {
+      display: none;
+    }
+  }
+}

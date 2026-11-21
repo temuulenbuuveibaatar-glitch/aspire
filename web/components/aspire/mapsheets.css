@@ -1,0 +1,668 @@
+/*
+ * The map, the sheets and the sign-in page: the instrument overlay of the graphite map (controls,
+ * telemetry tag, coordinate readout, the crosshair and its radar ring), the side and bottom sheets
+ * with their rows, switches and fields, and the sign-in frame. Colours, radii and the easing are the
+ * app's tokens (app/globals.css); the shared parts (rows, buttons, labels) are the kit's (hud.css).
+ *
+ * Rules sit in the components layer, so a Tailwind utility on the same element still wins.
+ *
+ * Every rule describes a part at rest. Motion is transform, opacity and clip-path only, lives inside
+ * a no-preference query and is switched off in Calm mode, so reduced motion and Calm mode simply get
+ * the finished state. Entrances run once; the one loop (the radar ring) pauses off screen.
+ */
+@layer theme, base, components, utilities;
+
+@layer components {
+  /* ---------------------------------------------------------------- */
+  /* Sheet                                                             */
+  /* ---------------------------------------------------------------- */
+
+  .ms-sheet {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    color: var(--color-ink);
+    overflow-wrap: break-word;
+  }
+  /* A bottom sheet stands on the screen's edge: no foot border, square foot corners. */
+  .ms-sheet[data-side="bottom"] {
+    border-bottom-width: 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  }
+  /* The orange rule along the top edge. It is simply there at rest. */
+  .ms-sheet-rule {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 1px;
+    background-color: var(--color-accent);
+    transform-origin: 0 50%;
+    pointer-events: none;
+  }
+  .ms-sheet-edge {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: 2px;
+    background-color: var(--color-accent);
+    box-shadow: 0 0 12px 1px rgb(252 79 0 / 0.55);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .ms-sheet-grip {
+    display: block;
+    width: 2.5rem;
+    height: 2px;
+    background-color: var(--color-hair-strong);
+    transition: background-color 180ms var(--ease-quart);
+  }
+  .ms-sheet-head {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--color-hair);
+  }
+  .ms-sheet-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+  }
+  .ms-sheet-title > span:last-child {
+    min-width: 0;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Rows, switches, choices, fields                                   */
+  /* ---------------------------------------------------------------- */
+
+  /* A pressable hairline row (the kit's .hud-row carries the line and the growing rule). */
+  .ms-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 3.5rem;
+    padding: 0.5rem 0.25rem;
+    text-align: left;
+    color: var(--color-ink);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ms-row:active:not([aria-disabled="true"], :disabled) {
+    background-color: var(--color-surface-2);
+  }
+  .ms-row:is([aria-disabled="true"], :disabled) {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  /* The rectangular switch: a hairline slot and a square knob. Its state comes from the control it
+     sits in, so the knob and the announced state can never disagree. */
+  .ms-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 2.75rem;
+    height: 1.5rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface-2);
+    transition:
+      background-color 160ms var(--ease-quart),
+      border-color 160ms var(--ease-quart);
+  }
+  .ms-switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: 1rem;
+    border-radius: var(--radius-xs);
+    background-color: var(--color-ink-muted);
+    transition:
+      transform 160ms var(--ease-quart),
+      background-color 160ms var(--ease-quart);
+  }
+  [aria-checked="true"] > .ms-switch {
+    border-color: var(--color-accent);
+    background-color: rgb(252 79 0 / 0.16);
+  }
+  [aria-checked="true"] > .ms-switch::after {
+    transform: translateX(1.25rem);
+    background-color: var(--color-accent);
+  }
+  /* The word beside the switch (On, Off): colour is never the only cue. */
+  .ms-state {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+  }
+  [aria-checked="true"] > .ms-state {
+    color: var(--color-ink);
+  }
+
+  /* One of a group of choices (the kit's .hud-btn gives the shape and the hover). */
+  .ms-choice {
+    min-height: 3rem;
+    color: var(--color-ink-muted);
+  }
+  .ms-choice[aria-pressed="true"] {
+    background-color: rgb(252 79 0 / 0.12);
+    color: var(--color-ink);
+  }
+  .ms-choice[aria-disabled="true"] {
+    cursor: default;
+  }
+
+  .ms-input {
+    min-width: 0;
+    min-height: 3rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface-2);
+    color: var(--color-ink);
+    transition: border-color 160ms var(--ease-quart);
+  }
+  .ms-input::placeholder {
+    color: var(--color-ink-faint);
+  }
+  .ms-input:focus-visible {
+    border-color: var(--color-accent);
+  }
+  .ms-input[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+
+  /* A hairline box inside a sheet: a code to copy, a list of linked devices. */
+  .ms-box {
+    position: relative;
+    padding: 1.25rem;
+    border: 1px solid var(--color-hair);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface-2);
+  }
+  .ms-box[data-accent] {
+    border-color: var(--color-accent);
+  }
+  /* A one-time code: large mono figures in a slot. */
+  .ms-code {
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: var(--color-ink);
+    user-select: all;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Map                                                               */
+  /* ---------------------------------------------------------------- */
+
+  .ms-map {
+    background-color: var(--color-surface);
+  }
+  .ms-map[data-frame] {
+    border: 1px solid var(--color-hair);
+  }
+  /* The canvas waits unseen until the style and the first tiles are in, so the provider's own
+     colours never flash before the graphite ones. */
+  .ms-map-canvas[data-ready="false"] {
+    opacity: 0;
+  }
+  /* A square control. A column of them shares its inner hairlines. */
+  .ms-ctl {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: rgb(5 5 5 / 0.84);
+    color: var(--color-ink);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      background-color 180ms var(--ease-quart),
+      border-color 180ms var(--ease-quart),
+      color 180ms var(--ease-quart);
+  }
+  .ms-ctl:disabled {
+    color: var(--color-ink-faint);
+  }
+  .ms-ctl:focus-visible {
+    z-index: 1;
+  }
+  .ms-ctl:active:not(:disabled) {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .ms-ctl-stack {
+    display: flex;
+    flex-direction: column;
+  }
+  .ms-ctl-stack > .ms-ctl + .ms-ctl {
+    margin-top: -1px;
+  }
+  .ms-ctl-stack > .ms-ctl:not(:first-child) {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .ms-ctl-stack > .ms-ctl:not(:last-child) {
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+
+  /* The telemetry tag (operator and count) and anything else that floats on the map. */
+  .ms-glass {
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: rgb(5 5 5 / 0.84);
+  }
+  /* The centre's coordinates. Script writes the text on every move of the map; the box is its own
+     layout island with a fixed line, so that write restyles nothing else. */
+  .ms-coords {
+    position: absolute;
+    z-index: 10;
+    contain: content;
+    padding: 0.125rem 0.375rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--color-ink);
+    pointer-events: none;
+  }
+
+  /* The visitor: a crosshair, and behind it one ring. At rest the ring is unseen, so nothing shows
+     if its animation is ever switched off under it. */
+  .ms-radar {
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    left: 50%;
+    width: 96px;
+    height: 96px;
+    margin: -48px 0 0 -48px;
+    border: 1px solid var(--color-accent);
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* The card that opens over the map for a stop, a taxi or a bus. */
+  .ms-card {
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: rgb(13 13 13 / 0.96);
+  }
+  .ms-card-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--color-hair);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Sign-in                                                           */
+  /* ---------------------------------------------------------------- */
+
+  .ms-bar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    height: 3.5rem;
+    padding: 0 max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--color-hair);
+    background-color: var(--color-bg);
+  }
+  /* A short orange run at the start of the bar's rule. */
+  .ms-bar::after {
+    content: "";
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    width: min(9rem, 30%);
+    height: 1px;
+    background-color: var(--color-accent);
+    transform-origin: 0 50%;
+    pointer-events: none;
+  }
+  .ms-plate {
+    position: relative;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface);
+    container-type: inline-size;
+  }
+  /* The wordmark, as large as its plate allows. */
+  .ms-wordmark {
+    margin: 0;
+    font-size: clamp(2.5rem, 22cqi, 10rem);
+    font-weight: 700;
+    line-height: 0.95;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--color-ink);
+  }
+
+  /* A line that is uncovered from the left while an orange bar over it draws back to the right. At
+     rest it is the plain line: the bar has no width. */
+  .ms-wipe {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+  }
+  .ms-wipe::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--color-accent);
+    transform: scaleX(0);
+    transform-origin: 100% 50%;
+    pointer-events: none;
+  }
+
+  /* The pointer's crosshair on the map: two hairlines moved by transform. Unseen until the pointer
+     is over the map, and while the map is being dragged. */
+  .ms-hair {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    background-color: rgb(221 221 221 / 0.15);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms var(--ease-quart);
+  }
+  .ms-hair[data-axis="x"] {
+    width: 1px;
+    height: 100%;
+  }
+  .ms-hair[data-axis="y"] {
+    width: 100%;
+    height: 1px;
+  }
+  .ms-map[data-aim="on"] .ms-hair {
+    opacity: 1;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Motion                                                            */
+  /* ---------------------------------------------------------------- */
+
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-calm="true"]) .ms-sheet-rule {
+      animation: ms-draw 520ms var(--ease-quart) 120ms backwards;
+    }
+    :root:not([data-calm="true"]) .ms-map-canvas[data-ready="true"] {
+      animation: ms-wipe 700ms var(--ease-quart) backwards;
+    }
+    :root:not([data-calm="true"]) .ms-radar {
+      animation: ms-radar 4s linear infinite;
+    }
+    /* Off screen, or under an open sheet, the ring holds still: no frames for a map nobody sees. */
+    .ms-map[data-seen="false"] .ms-radar,
+    :root[data-sheet="open"] .ms-radar {
+      animation-play-state: paused;
+    }
+    /* The curved edge's orange line: right to left with the ellipse, then gone. */
+    :root:not([data-calm="true"]) .ms-sheet-edge {
+      animation: ms-edge 300ms cubic-bezier(0.25, 1, 0.5, 1) both;
+    }
+    /* The sheet's title: 180 ms open, the bar draws back 90 ms later. Not when a key opened it. */
+    :root:not([data-calm="true"]) .ms-sheet:not([data-quick]) .ms-wipe {
+      animation: ms-wipe 180ms cubic-bezier(0.215, 0.61, 0.355, 1) backwards;
+    }
+    :root:not([data-calm="true"]) .ms-sheet:not([data-quick]) .ms-wipe::after {
+      animation: ms-bar 180ms cubic-bezier(0.645, 0.045, 0.355, 1) 90ms backwards;
+    }
+    :root:not([data-calm="true"]) .ms-card {
+      animation: ms-card-in 280ms var(--ease-quart) backwards;
+    }
+    :root:not([data-calm="true"]) .ms-in {
+      animation: ms-wipe-rise 640ms var(--ease-quart) backwards;
+      animation-delay: calc(var(--ms-i, 0) * 70ms);
+    }
+  }
+
+  /* Wide screens only: a phone gets the sheet itself and nothing more moving at once. The first six
+     rows of a sheet rise 30 ms apart; the rest are simply there. A sheet opened by a key is simply
+     there too. */
+  @media (prefers-reduced-motion: no-preference) and (min-width: 1024px) {
+    :root:not([data-calm="true"]) .ms-sheet:not([data-quick]) .ms-sheet-body > :nth-child(-n + 6) {
+      animation: ms-rise 420ms var(--ease-quart) backwards;
+      animation-delay: calc(90ms + var(--ms-i, 0) * 30ms);
+    }
+    .ms-sheet-body > :nth-child(2) {
+      --ms-i: 1;
+    }
+    .ms-sheet-body > :nth-child(3) {
+      --ms-i: 2;
+    }
+    .ms-sheet-body > :nth-child(4) {
+      --ms-i: 3;
+    }
+    .ms-sheet-body > :nth-child(5) {
+      --ms-i: 4;
+    }
+    .ms-sheet-body > :nth-child(6) {
+      --ms-i: 5;
+    }
+    :root:not([data-calm="true"]) .ms-bar::after {
+      animation: ms-draw 700ms var(--ease-quart) 200ms backwards;
+    }
+    /* The wordmark: 600 ms open, the bar draws back 300 ms later. */
+    :root:not([data-calm="true"]) .ms-wordmark.ms-wipe {
+      animation: ms-wipe 600ms cubic-bezier(0.215, 0.61, 0.355, 1) 120ms backwards;
+    }
+    :root:not([data-calm="true"]) .ms-wordmark.ms-wipe::after {
+      animation: ms-bar 600ms cubic-bezier(0.645, 0.045, 0.355, 1) 420ms backwards;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .ms-ctl:hover:not(:disabled) {
+      border-color: var(--color-ink);
+      background-color: var(--color-ink);
+      color: var(--color-on-accent);
+    }
+    button:hover > .ms-sheet-grip {
+      background-color: var(--color-ink-muted);
+    }
+  }
+
+  /* Reduced motion or Calm mode: states still change, they just do not travel. */
+  @media (prefers-reduced-motion: reduce) {
+    .ms-switch,
+    .ms-switch::after,
+    .ms-ctl,
+    .ms-input {
+      transition: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce), (pointer: coarse) {
+    .ms-hair {
+      display: none;
+    }
+  }
+  :root[data-calm="true"] .ms-hair {
+    display: none;
+  }
+  :root[data-calm="true"] :is(.ms-switch, .ms-ctl, .ms-input),
+  :root[data-calm="true"] .ms-switch::after {
+    transition: none;
+  }
+
+  /* More contrast: hairlines step up to the solid line colours. */
+  @media (prefers-contrast: more) {
+    .ms-sheet,
+    .ms-sheet-head,
+    .ms-plate,
+    .ms-bar,
+    .ms-box,
+    .ms-card,
+    .ms-card-row,
+    .ms-map[data-frame] {
+      border-color: var(--color-line-strong);
+    }
+    .ms-switch,
+    .ms-input,
+    .ms-ctl,
+    .ms-glass,
+    .ms-code {
+      border-color: var(--color-ink-muted);
+    }
+    .ms-ctl,
+    .ms-glass,
+    .ms-card {
+      background-color: var(--color-bg);
+    }
+  }
+
+  /* Windows high contrast: edges and states take system colours. */
+  @media (forced-colors: active) {
+    .ms-sheet,
+    .ms-switch,
+    .ms-input,
+    .ms-ctl,
+    .ms-glass,
+    .ms-card,
+    .ms-box,
+    .ms-plate {
+      border-color: CanvasText;
+    }
+    .ms-switch::after {
+      background-color: CanvasText;
+    }
+    [aria-checked="true"] > .ms-switch::after {
+      background-color: Highlight;
+    }
+    .ms-sheet-rule,
+    .ms-bar::after {
+      background-color: Highlight;
+    }
+  }
+}
+
+/* The required credit, in the instrument's colours and still plainly readable. The map library's own
+   stylesheet sits outside the layers and would win over anything inside them, so these rules sit
+   outside too, and name both of the credit's classes to outrank it in any order. */
+.ms-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background-color: rgb(5 5 5 / 0.84);
+  color: var(--color-ink-muted);
+}
+.ms-map .maplibregl-ctrl.maplibregl-ctrl-attrib a {
+  color: var(--color-ink-muted);
+}
+.ms-map .maplibregl-ctrl.maplibregl-ctrl-attrib a:hover {
+  color: var(--color-ink);
+}
+@media (prefers-contrast: more) {
+  .ms-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+    background-color: var(--color-bg);
+  }
+}
+
+@keyframes ms-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes ms-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes ms-wipe-rise {
+  from {
+    clip-path: inset(0 100% 0 0);
+    transform: translateY(12px);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
+}
+@keyframes ms-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ms-edge {
+  0% {
+    opacity: 1;
+    transform: translateX(438px);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+}
+@keyframes ms-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes ms-card-in {
+  from {
+    clip-path: inset(100% 0 0 0);
+    transform: translateY(12px);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
+}
+@keyframes ms-radar{from{transform:scale(.2);opacity:.8}to{transform:scale(1);opacity:0}}

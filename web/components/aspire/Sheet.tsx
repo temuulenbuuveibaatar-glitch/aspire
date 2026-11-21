@@ -15,13 +15,36 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useMedia, useStill } from "@/lib/display-prefs";
 import { LANGS, type Lang } from "@/lib/lang";
 import { UI } from "@/lib/ui-text";
+// The kit comes first: this sheet refines its rows and buttons, and the later rule has to win.
+import "@/components/v6/hud";
+import "./mapsheets.css";
 
-// Spec section 15. Phone: a bottom sheet with snap points, dragged from the grabber or header
-// (or from the content when it is scrolled to the top). Desktop (1024px and up): an inset side
-// panel that slides in on translateX. Springs never bounce; reduced motion and Calm mode fade only.
+// Phone: a bottom sheet with snap points, dragged from the grabber or header (or from the content
+// when it is scrolled to the top). Desktop (1024px and up): an inset side panel on the right. Both
+// are the same hairline panel: a mono title after the orange mark, a square close button, hairline
+// rows. It opens in 280 ms and closes in 180 ms, wiped (clip-path) and carried (translate) from the
+// side it belongs to: the side panel drops in behind a curved edge, the bottom sheet behind a straight
+// one. A drag settles on a spring that never bounces. A sheet opened or closed with a key is simply
+// there or gone in the next frame: nothing sits between a key and its result. Reduced motion and Calm
+// mode fade only.
 
-const SPRING = { type: "spring", bounce: 0, duration: 0.38 } as const;
-const SPRING_EXIT = { type: "spring", bounce: 0, duration: 0.25 } as const; // about 65% of the enter
+const QUART = [0.25, 1, 0.5, 1] as const;
+const OPEN = { duration: 0.28, ease: QUART } as const;
+const CLOSE = { duration: 0.18, ease: QUART } as const;
+const SPRING = { type: "spring", bounce: 0, duration: 0.38 } as const; // settling after a drag or a size step
+const NOW = { duration: 0 } as const;
+const SHOWN = "inset(0% 0% 0% 0%)";
+// The side panel's curved edge: an ellipse anchored on the right edge that grows until it covers the panel.
+const CURVE_HIDDEN = "ellipse(0% 150% at 100% 50%)";
+const CURVE_SHOWN = "ellipse(160% 150% at 100% 50%)";
+
+// Whether the last thing the person did was press a key (Enter on a button, a shortcut, Escape) or
+// use a pointer. Read when a sheet opens and when it closes.
+let keyed = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => (keyed = true), true);
+  window.addEventListener("pointerdown", () => (keyed = false), true);
+}
 const FADE = { duration: 0.15 } as const;
 const FADE_EXIT = { duration: 0.1 } as const;
 const BACKDROP = 0.55;
@@ -82,10 +105,12 @@ export interface SheetProps {
    * app passes its own status region; without it the sheet keeps a small one of its own.
    */
   onAnnounce?: (text: string) => void;
+  /** Three digits at the right of the header ("004"). Decoration. */
+  index?: string;
   children: React.ReactNode;
 }
 
-export function Sheet({ open, title, closeLabel, onClose, snapPoints, initialSnap, onAnnounce, children }: SheetProps) {
+export function Sheet({ open, title, closeLabel, onClose, snapPoints, initialSnap, onAnnounce, index, children }: SheetProps) {
   const wide = useMedia("(min-width: 1024px)");
   const still = useStillMotion();
   const panel = useRef<HTMLDivElement>(null);
@@ -105,15 +130,19 @@ export function Sheet({ open, title, closeLabel, onClose, snapPoints, initialSna
       if (e.key === "Escape" && !e.defaultPrevented) closeRef.current();
     };
     window.addEventListener("keydown", onKey);
+    // Said on the page itself, so loops elsewhere (the map's radar ring) can hold still under a sheet.
+    document.documentElement.dataset.sheet = "open";
     return () => {
       window.removeEventListener("keydown", onKey);
+      delete document.documentElement.dataset.sheet;
       const back = opener.current as HTMLElement | null;
       if (back?.isConnected) back.focus?.();
     };
   }, [open]);
 
   return (
-    <AnimatePresence>
+    // `custom` reaches the panel as it leaves: a close by key is not animated.
+    <AnimatePresence custom={keyed}>
       {open && (
         <SheetBody
           key="sheet"
@@ -126,6 +155,7 @@ export function Sheet({ open, title, closeLabel, onClose, snapPoints, initialSna
           snapPoints={snapPoints}
           initialSnap={initialSnap}
           onAnnounce={onAnnounce}
+          index={index}
         >
           {children}
         </SheetBody>
@@ -149,6 +179,7 @@ function SheetBody({
   snapPoints = DEFAULT_SNAPS,
   initialSnap,
   onAnnounce,
+  index,
   children,
 }: Omit<SheetProps, "open"> & {
   panelRef: React.RefObject<HTMLDivElement | null>;
@@ -156,6 +187,8 @@ function SheetBody({
   still: boolean;
 }) {
   const text = TEXT[langFor(closeLabel)];
+  // Opened with a key: the sheet is there in the next frame.
+  const [quick] = useState(() => keyed);
   const titleId = useId();
   const sizeId = useId();
 
@@ -201,18 +234,22 @@ function SheetBody({
   const scroller = useRef<HTMLDivElement>(null);
 
   const target = useRef<number | null>(null);
+  const arrived = useRef(false);
   const go = useCallback(
     (to: number) => {
       if (target.current === to) return; // already there or on the way
       target.current = to;
       anim.current?.stop();
-      if (still) {
+      // The first move is the sheet opening; every later one settles a drag or a size step.
+      const opening = !arrived.current;
+      arrived.current = true;
+      if (still || (opening && quick)) {
         y.jump(to);
         return;
       }
-      anim.current = animate(y, to, SPRING);
+      anim.current = animate(y, to, opening ? OPEN : SPRING);
     },
-    [still, y],
+    [still, quick, y],
   );
 
   // Measure the sheet and the viewport; keep the current snap when either changes.
@@ -334,20 +371,27 @@ function SheetBody({
   };
 
   // ---- motion props ---------------------------------------------------------------------------
-  const sideHidden = { x: "calc(100% + 24px)" };
+  // The side panel drops in behind its curved edge while it travels 24 px; the bottom sheet is wiped
+  // down from its top edge while it rises (the rise itself is the y value above). The leaving state
+  // is a variant so that it can ask how the sheet was closed: with a key it is gone at once.
+  const sideHidden = { x: 24, clipPath: CURVE_HIDDEN };
   const panelMotion = still
     ? {
         initial: { opacity: 0 },
         animate: { opacity: 1, transition: FADE },
-        exit: { opacity: 0, transition: FADE_EXIT },
+        variants: { gone: { opacity: 0, transition: FADE_EXIT } },
       }
     : wide
       ? {
-          initial: sideHidden,
-          animate: { x: 0, transition: SPRING },
-          exit: { ...sideHidden, transition: SPRING_EXIT },
+          initial: quick ? false : sideHidden,
+          animate: { x: 0, clipPath: CURVE_SHOWN, transition: OPEN },
+          variants: { gone: (byKey: boolean) => ({ ...sideHidden, transition: byKey ? NOW : CLOSE }) },
         }
-      : { exit: { y: (box.h || 800) + 24, transition: SPRING_EXIT } };
+      : {
+          initial: quick ? false : { clipPath: "inset(0% 0% 100% 0%)" },
+          animate: { clipPath: SHOWN, transition: OPEN },
+          variants: { gone: (byKey: boolean) => ({ y: (box.h || 800) + 24, transition: byKey ? NOW : CLOSE }) },
+        };
 
   const phoneDrag = !wide;
 
@@ -364,8 +408,9 @@ function SheetBody({
           ? { style: { opacity: backdropOpacity } }
           : {
               initial: { opacity: 0 },
-              animate: { opacity: BACKDROP, transition: still ? FADE : SPRING },
-              exit: { opacity: 0, transition: still ? FADE_EXIT : SPRING_EXIT },
+              animate: { opacity: BACKDROP, transition: still ? FADE : quick ? NOW : OPEN },
+              variants: { gone: (byKey: boolean) => ({ opacity: 0, transition: still ? FADE_EXIT : byKey ? NOW : CLOSE }) },
+              exit: "gone",
             })}
         onClick={onClose}
       />
@@ -383,15 +428,10 @@ function SheetBody({
           if ((e.target as HTMLElement).getBoundingClientRect().bottom > window.innerHeight - 8) toLevel(levels.length - 1);
         }}
         {...panelMotion}
-        style={
-          wide
-            ? { borderRadius: "var(--radius-xl)" }
-            : {
-                y,
-                maxHeight: `${maxFrac * 100}dvh`,
-                borderRadius: "var(--radius-xl) var(--radius-xl) 0 0",
-              }
-        }
+        exit="gone"
+        data-side={wide ? "right" : "bottom"}
+        data-quick={quick ? "" : undefined}
+        style={wide ? undefined : { y, maxHeight: `${maxFrac * 100}dvh` }}
         drag={phoneDrag ? "y" : false}
         dragListener={false}
         dragControls={dragControls}
@@ -409,14 +449,15 @@ function SheetBody({
         onDragEnd={onDragEnd}
         className={
           (wide ? "absolute top-3 right-3 bottom-3 w-[440px] max-w-[calc(100vw-24px)] " : "absolute inset-x-0 bottom-0 ") +
-          "panel flex flex-col overflow-hidden bg-[rgb(11_18_32/0.94)] shadow-lift outline-none opaque:bg-panel"
+          "ms-sheet flex flex-col overflow-hidden outline-none"
         }
       >
-        <div aria-hidden className="hairline-sky pointer-events-none absolute inset-x-8 top-0" />
+        <span aria-hidden className="ms-sheet-rule" />
+        {/* The curve's leading edge: a 2 px orange line that rides from the right edge to the left as the
+            ellipse opens. It sits inside the same clip, so only its arc inside the curve shows. */}
+        {wide && !still && !quick && <span aria-hidden className="ms-sheet-edge" />}
 
-        {wide ? (
-          <div className="h-3" aria-hidden />
-        ) : (
+        {wide ? null : (
           <button
             type="button"
             aria-label={text.resize}
@@ -439,9 +480,9 @@ function SheetBody({
                 toLevel(at - 1);
               }
             }}
-            className="group grid h-12 w-full shrink-0 cursor-grab touch-none place-items-center rounded-t-[var(--radius-xl)] active:cursor-grabbing"
+            className="grid h-12 w-full shrink-0 cursor-grab touch-none place-items-center active:cursor-grabbing"
           >
-            <span className="h-[5px] w-10 rounded-full bg-ink-faint/70 transition-colors group-hover:bg-ink-muted" />
+            <span className="ms-sheet-grip" />
             <span id={sizeId} className="sr-only">
               {sizeName}
             </span>
@@ -449,28 +490,33 @@ function SheetBody({
         )}
 
         <div
-          className={"flex shrink-0 items-center justify-between gap-3 px-5 pb-3 " + (wide ? "pt-2" : "-mt-2 touch-none")}
+          className={"ms-sheet-head px-5 pb-3 " + (wide ? "pt-4" : "-mt-2 touch-none")}
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest("button")) return;
             startDrag(e);
           }}
         >
-          <h2 id={titleId} className="min-w-0 text-lead font-semibold text-ink [overflow-wrap:anywhere]">
-            {title}
+          <h2 id={titleId} className="ms-sheet-title">
+            <span aria-hidden className="hud-slash">
+              {"//"}
+            </span>
+            <span className="ms-wipe">{title}</span>
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={closeLabel}
-            className="press grid size-12 shrink-0 place-items-center rounded-full border border-line bg-panel-2 text-ink-muted hover:bg-panel-3 hover:text-ink"
-          >
-            <X className="size-6" aria-hidden />
-          </button>
+          <div className="flex shrink-0 items-center gap-3">
+            {index && (
+              <span aria-hidden className="hud-index">
+                {index}
+              </span>
+            )}
+            <button type="button" onClick={onClose} aria-label={closeLabel} data-square className="hud-btn size-12 shrink-0">
+              <X className="size-5" aria-hidden />
+            </button>
+          </div>
         </div>
 
         <div
           ref={scroller}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-2 pb-[max(24px,env(safe-area-inset-bottom))]"
+          className="ms-sheet-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-2 pb-[max(24px,env(safe-area-inset-bottom))]"
           onPointerDown={(e) => {
             contentPull.current = wide || e.pointerType === "touch" ? null : { y: e.clientY };
           }}

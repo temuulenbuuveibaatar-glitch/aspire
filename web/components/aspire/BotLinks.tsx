@@ -54,9 +54,9 @@ const fill = (s: string, vars: Record<string, string>) => s.replace(/\{(\w+)\}/g
 const notifySync = () => window.dispatchEvent(new Event(SYNC_EVENT));
 
 const primary =
-  "press inline-flex min-h-14 items-center justify-center gap-2 rounded-md bg-accent px-6 text-body font-semibold text-on-accent hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60";
+  "hud-btn min-h-14 whitespace-normal border-accent bg-accent px-6 py-2 text-on-accent hover:border-ink hover:bg-ink disabled:cursor-not-allowed";
 const secondary =
-  "press inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-line-strong bg-panel-2 px-5 text-body font-medium text-ink hover:bg-panel-3 disabled:cursor-not-allowed disabled:opacity-60";
+  "hud-btn min-h-12 whitespace-normal py-2 disabled:cursor-not-allowed";
 
 async function post(url: string, body: unknown): Promise<Response> {
   return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -213,10 +213,10 @@ export function BotLinks({ t, onLinkedChange }: { t: T; onLinkedChange?: (linked
 
   return (
     <section className="mt-6">
-      <h3 className="mb-3 flex items-center gap-2 text-label tracking-[0.08em] text-ink-muted uppercase">
-        <Bot className="size-5 text-accent" aria-hidden /> {t.botsTitle}
+      <h3 className="hud-label mb-3 items-center">
+        <Bot className="size-4 shrink-0 text-accent" aria-hidden /> <span className="hud-label-text">{t.botsTitle}</span>
       </h3>
-      <div className="panel rounded-lg p-5">
+      <div className="ms-box bg-surface">
         {links === null ? (
           <p className="flex min-h-12 items-center text-ink-muted" role="status">
             <LoaderCircle className="size-6 animate-spin" aria-hidden />
@@ -285,18 +285,18 @@ export function BotLinks({ t, onLinkedChange }: { t: T; onLinkedChange?: (linked
               )}
             </div>
 
-            <h4 className="mt-6 mb-2 text-body font-semibold text-ink">{t.botLinkedChats}</h4>
+            <h4 data-muted className="hud-readout mt-6 mb-2">{t.botLinkedChats}</h4>
             {!hasLinks ? (
               <p className="text-body text-ink-muted">{t.botNoLinks}</p>
             ) : (
               <fieldset>
                 <legend className="mb-2 text-small text-ink-muted">{t.botPrimary}</legend>
-                <ul className="divide-y divide-line overflow-hidden rounded-md border border-line bg-panel-2">
+                <ul className="border-t border-hair">
                   {links.map((l) => {
                     const Icon = ICON[l.platform];
                     const title = l.title || (l.platform === "telegram" ? t.botPrivateChat : NAME[l.platform]);
                     return (
-                      <li key={l.id} className="flex items-center gap-2 px-3 py-1.5">
+                      <li key={l.id} className="hud-row flex items-center gap-2 py-1.5 pl-1">
                         <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3">
                           <input
                             type="radio"
@@ -314,7 +314,7 @@ export function BotLinks({ t, onLinkedChange }: { t: T; onLinkedChange?: (linked
                         </label>
                         <button
                           type="button"
-                          className="press inline-flex min-h-12 shrink-0 items-center gap-1.5 rounded-md px-3 text-ink-muted hover:bg-panel-3 hover:text-ink disabled:cursor-not-allowed disabled:opacity-60"
+                          className="hud-btn min-h-12 shrink-0 border-transparent px-3 text-ink-muted disabled:cursor-not-allowed"
                           disabled={busy !== null}
                           onClick={() => unlink(l.id)}
                           aria-label={`${t.botUnlink}: ${title}`}
@@ -343,7 +343,7 @@ export function BotLinks({ t, onLinkedChange }: { t: T; onLinkedChange?: (linked
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    className="press inline-flex min-h-12 items-center gap-2 rounded-md border border-danger/60 px-5 text-body font-medium text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="hud-btn min-h-12 whitespace-normal border-danger/60 py-2 text-danger hover:border-danger hover:bg-danger hover:text-on-accent disabled:cursor-not-allowed"
                     disabled={busy !== null}
                     onClick={deleteAll}
                   >
@@ -381,7 +381,7 @@ function CodeCard({
   const { platform, code } = pending;
   const Icon = ICON[platform];
   return (
-    <div className="mt-4 rounded-lg border border-accent/45 bg-panel-2 p-5 shadow-accent">
+    <div className="ms-box ms-in mt-4 border-accent bg-bg">
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-body font-semibold text-ink">
           <Icon className="size-5 text-accent" aria-hidden /> {NAME[platform]}
@@ -390,14 +390,14 @@ function CodeCard({
           type="button"
           onClick={onCancel}
           aria-label={t.botCancel}
-          className="press -mr-2 grid size-12 shrink-0 place-items-center rounded-full text-ink-muted hover:bg-panel-3 hover:text-ink"
+          className="hud-btn -mr-2 size-12 shrink-0 border-transparent p-0 text-ink-muted"
         >
           <X className="size-6" aria-hidden />
         </button>
       </div>
 
       <p
-        className="numeral my-3 rounded-md border border-line bg-panel px-4 py-3 text-center text-value tracking-[0.22em] text-ink select-all [overflow-wrap:anywhere]"
+        className="ms-code my-3 px-4 py-3 text-value tracking-[0.22em] [overflow-wrap:anywhere]"
         aria-live="polite"
       >
         {code}

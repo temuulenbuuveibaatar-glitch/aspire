@@ -1,0 +1,680 @@
+/*
+ * The station (HeroCard, HourlyStrip) and the air and sun panels. The instrument parts themselves
+ * (panel, gauge, odometer, brackets) are drawn by components/v6/hud.css; this sheet places them and
+ * adds what only these surfaces have: the photo in its frame, the clock, the hour columns, the
+ * barcode scale and the sun's arc.
+ *
+ * Every rule describes the finished state. Entrances are CSS animations that end on that state, or
+ * runs started by script; both are inside a "motion is welcome" query, so reduced motion and Calm
+ * mode simply show the result. Only transform, opacity, clip-path and a stroke offset move, and
+ * nothing blurs: things arrive behind a hard edge.
+ */
+@layer theme, base, components, utilities;
+
+@layer components {
+  /* ---------------------------------------------------------------- */
+  /* Station frame                                                     */
+  /* ---------------------------------------------------------------- */
+
+  .hr-station {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 20rem;
+    border: 1px solid var(--color-hair);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg);
+    color: var(--color-ink);
+    /* The corner marks stay inside the padding, clear of the words. */
+    --hud-bracket-inset: 0.5rem;
+    --hud-bracket-size: 0.625rem;
+    --hud-bracket-color: rgb(221 221 221 / 0.62);
+  }
+  @media (min-width: 48rem) {
+    .hr-station {
+      min-height: 30rem;
+      --hud-bracket-inset: 0.625rem;
+      --hud-bracket-size: 0.875rem;
+    }
+  }
+
+  /* The photo, the weather over it and the scrim. Clipped without becoming a scroll container, so
+     the photo can still follow the page's own scroll. */
+  .hr-media {
+    position: absolute;
+    inset: 0;
+    z-index: -10;
+    overflow: clip;
+    border-radius: inherit;
+    background-color: var(--color-bg);
+  }
+  /* Taller than the frame at the top: the room the photo travels through as the page scrolls. */
+  .hr-parallax {
+    position: absolute;
+    inset: -6rem 0 0;
+  }
+  /* A margin all round for the few pixels the photo drifts against the pointer. */
+  .hr-drift {
+    position: absolute;
+    inset: -8px;
+  }
+  /* The photo's box and its content. At rest both sit still; the entrance slides the box in from
+     the left and its content back by as much, which uncovers the photo behind a moving edge. */
+  .hr-reveal {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+  }
+  .hr-reveal-in {
+    position: absolute;
+    inset: 0;
+  }
+  /* The orange edge that rides the sweep. Unseen at rest; its glow is painted once. */
+  .hr-reveal-edge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 2px;
+    background-color: var(--color-accent);
+    box-shadow: 0 0 14px rgb(252 79 0 / 0.55);
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* Monochrome, like every picture in the product. */
+  .hr-photo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: grayscale(1) contrast(1.12) brightness(0.92);
+  }
+  /* A soft neutral vignette over the photo, under the weather. */
+  .hr-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(120% 95% at 50% 45%, rgb(5 5 5 / 0) 58%, rgb(5 5 5 / 0.36) 100%);
+  }
+
+  /* The grid a new city is cut in through: off-white cells over the whole station, each one
+     flickering on and off once. Present only while the cut runs. */
+  .hr-cells {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(var(--hr-cols, 8), 1fr);
+    grid-template-rows: repeat(var(--hr-rows, 6), 1fr);
+    overflow: clip;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .hr-cells > i {
+    display: block;
+    background-color: var(--color-ink);
+    opacity: 0;
+  }
+
+  .hr-content {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+    padding: 1.25rem;
+  }
+  @media (min-width: 48rem) {
+    .hr-content {
+      gap: 1.25rem;
+      padding: 1.75rem;
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Telemetry, clock, city, temperature                               */
+  /* ---------------------------------------------------------------- */
+
+  /* On the photo every word is ink: the two frame marks included. */
+  .hr-station .hud-frame::before,
+  .hr-station .hud-frame::after {
+    color: var(--color-ink);
+    opacity: 0.82;
+  }
+  .hr-station .hud-index {
+    color: var(--color-ink);
+  }
+
+  /* The station's frame: the scene tag carries the opening // itself. */
+  .hr-frame::before {
+    display: none;
+  }
+  .hr-mapbtn {
+    min-width: 2.75rem;
+  }
+
+  /* The place, which is also the button that changes it. */
+  .hr-place {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    min-height: 2.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink);
+    text-align: left;
+  }
+  /* The rule under the place sits at the text, not at the foot of the 44 px target. */
+  .hr-place.hud-rule::after {
+    bottom: 0.5rem;
+  }
+  /* The small square before the scene tag: the one orange mark of the block. */
+  .hr-mark {
+    flex-shrink: 0;
+    width: 0.375rem;
+    height: 0.375rem;
+    background-color: var(--color-accent);
+  }
+
+  .hr-clock {
+    display: inline-block;
+    font-family: var(--font-sans);
+    font-size: clamp(2rem, 1.5rem + 1.6vw, 3rem);
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+    /* Rolling digits stay inside their own line. */
+    clip-path: inset(0 -0.1em);
+  }
+  .hr-sec {
+    display: inline-block;
+    margin-left: 0.125rem;
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+    clip-path: inset(0);
+  }
+
+  .hr-city {
+    margin: 0;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+    /* Room for descenders inside the entrance's clip. */
+    padding-bottom: 0.08em;
+  }
+
+  /* The giant figure. A slice of the ghost digits shows above and below while it rolls, and
+     nothing spills past that onto the lines around it. */
+  .hr-temp {
+    display: inline-block;
+    color: var(--color-ink);
+    clip-path: inset(-0.14em -0.12em);
+  }
+  /* A short window keeps the station on one screen. */
+  @media (max-height: 50rem) and (min-width: 48rem) {
+    .hr-temp.hud-giant {
+      font-size: clamp(6rem, 11vw, 9.5rem);
+    }
+  }
+
+  /* The condition's line. When the condition changes it opens from the left and an orange bar,
+     which covered it, draws back to the right. */
+  .hr-cut {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0;
+  }
+  .hr-cut::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--color-accent);
+    transform: scaleX(0);
+    transform-origin: 100% 50%;
+    pointer-events: none;
+  }
+
+  /* A readout line whose figures roll: the roll stays inside the line. */
+  .hr-line {
+    margin: 0;
+    overflow: hidden;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Hour columns                                                      */
+  /* ---------------------------------------------------------------- */
+
+  /* The hour row's room while the first reading loads: the same height, empty hairline columns. */
+  .hr-hours-ph {
+    height: 8.4375rem;
+    border-top: 1px solid rgb(221 221 221 / 0.22);
+    border-bottom: 1px solid rgb(221 221 221 / 0.22);
+    background-image: repeating-linear-gradient(90deg, rgb(221 221 221 / 0.08) 0 1px, transparent 1px 4.75rem);
+  }
+  .hr-hours-row {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid rgb(221 221 221 / 0.22);
+    border-bottom: 1px solid rgb(221 221 221 / 0.22);
+  }
+  .hr-hour {
+    position: relative;
+    display: flex;
+    /* Never narrower than its own words: the column widens, the words do not wrap. */
+    flex: 1 0 4.75rem;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.625rem 0.5rem 0.625rem 0.75rem;
+    scroll-snap-align: start;
+  }
+  .hr-hours-row[data-mode="days"] > .hr-hour {
+    flex-basis: 7rem;
+  }
+  /* The column's hairline. The chance of rain rises along it as a thin bar. */
+  .hr-hour::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    background-color: rgb(221 221 221 / 0.22);
+  }
+  .hr-rain-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    pointer-events: none;
+  }
+  .hr-rain-bar > i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background-color: var(--color-accent);
+    transform: scaleY(var(--hr-rain, 0));
+    transform-origin: 50% 100%;
+  }
+  .hr-hour > .hud-readout {
+    white-space: nowrap;
+  }
+  .hr-hour-main {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .hr-hour-temp {
+    font-family: var(--font-sans);
+    font-size: 1.0625rem;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--color-ink);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Air                                                               */
+  /* ---------------------------------------------------------------- */
+
+  .hr-air {
+    container-type: inline-size;
+  }
+  .hr-air-top {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.875rem;
+  }
+  /* Room beside the dial only where the panel is wide enough for words next to it. */
+  @container (min-width: 18rem) {
+    .hr-air-top {
+      flex-direction: row;
+      align-items: center;
+      gap: 1.25rem;
+    }
+  }
+  .hr-air-gauge {
+    flex-shrink: 0;
+    width: clamp(8.5rem, 46cqi, 10.5rem);
+  }
+  /* The index is sized by its dial, so three digits always fit inside the ring. */
+  .hr-air-figure {
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 31cqi;
+    font-weight: 500;
+    line-height: 0.9;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+    clip-path: inset(-0.12em -0.08em);
+  }
+  .hr-air-unit {
+    display: block;
+    margin-top: 0.375rem;
+  }
+  .hr-air-tag {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+  }
+  /* The band's colour as a small square beside its word: never the only signal. */
+  .hr-air-swatch {
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+  /* The six bands as a barcode: thin bars, the present band lit, a marker at the index. */
+  .hr-scale {
+    position: relative;
+    display: flex;
+    gap: 3px;
+    height: 0.875rem;
+  }
+  /* Ink only: no band hues here (the category hue lives on the 8 px swatch alone). Bands up to the
+     present one are off-white, the rest ink at 22%; the marker at the value is the one orange bar. */
+  .hr-scale > i {
+    flex: 1;
+    display: block;
+    color: var(--color-ink);
+    background-image: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 4px);
+    opacity: 0.22;
+  }
+  .hr-scale > i[data-past],
+  .hr-scale > i[data-on] {
+    opacity: 1;
+  }
+  .hr-scale-mark {
+    position: absolute;
+    top: -0.2rem;
+    bottom: -0.2rem;
+    width: 2px;
+    margin-left: -1px;
+    background-color: var(--color-accent);
+    transform: scaleY(1.4);
+  }
+  .hr-pm {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--color-hair);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Sun                                                               */
+  /* ---------------------------------------------------------------- */
+
+  .hr-sun-photo {
+    display: block;
+    object-fit: cover;
+    filter: grayscale(1) contrast(1.1) brightness(0.8);
+  }
+  .hr-sun-time {
+    display: block;
+    clip-path: inset(-0.1em -0.08em);
+  }
+  .hr-arc {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    color: var(--color-ink);
+  }
+  /* The part of its path the sun has covered today. pathLength is 1, so the dash is a share. */
+  .hr-arc-done {
+    stroke: var(--color-accent);
+    stroke-width: 1.5;
+    stroke-dasharray: 1px;
+    stroke-dashoffset: calc(1px - var(--hr-sun, 0) * 1px);
+  }
+  .hr-arc-dot {
+    fill: var(--color-accent);
+  }
+  .hr-arc-dot[data-night] {
+    fill: var(--color-surface);
+    stroke: var(--color-ink);
+  }
+
+  /* The rectangular switch: orange when on. The thumb slides by transform. */
+  .hr-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 2.75rem;
+    height: 1.5rem;
+    border: 1px solid var(--color-hair-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface-3);
+    transition:
+      background-color 180ms var(--ease-quart),
+      border-color 180ms var(--ease-quart);
+  }
+  /* The switch is 24 px tall; its label row is the 44 px target, and this stretches the button's
+     own hit area to the same height. */
+  .hr-switch::before {
+    content: "";
+    position: absolute;
+    inset: -0.625rem -0.25rem;
+  }
+  .hr-switch > span {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: 1rem;
+    border-radius: var(--radius-xs);
+    background-color: var(--color-ink-muted);
+    transition:
+      transform 180ms var(--ease-quart),
+      background-color 180ms var(--ease-quart);
+  }
+  .hr-switch[aria-checked="true"] {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+  }
+  .hr-switch[aria-checked="true"] > span {
+    background-color: var(--color-on-accent);
+    transform: translateX(calc(2.75rem - 1rem - 8px));
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Motion                                                            */
+  /* ---------------------------------------------------------------- */
+
+  @keyframes hr-rise {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+  @keyframes hr-city-in {
+    from {
+      clip-path: inset(-0.3em -1em 100% -1em);
+      transform: translateY(0.35em);
+    }
+    to {
+      clip-path: inset(-0.3em -1em -0.3em -1em);
+      transform: translateY(0);
+    }
+  }
+  @keyframes hr-cell {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    45%,
+    55% {
+      opacity: 1;
+    }
+  }
+  @keyframes hr-cut-open {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+  @keyframes hr-cut-bar {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes hr-parallax {
+    to {
+      transform: translateY(100px);
+    }
+  }
+  @keyframes hr-arc-draw {
+    from {
+      stroke-dashoffset: 1px;
+    }
+  }
+  @keyframes hr-dot-in {
+    from {
+      opacity: 0;
+      transform: scale(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* A photo that is still loading waits unseen and comes up when it has arrived (HeroCard sets
+       and removes the attribute; without script it is never set). */
+    :root:not([data-calm="true"]) [data-hr-photo="wait"] {
+      opacity: 0;
+    }
+    :root:not([data-calm="true"]) .hr-cells > i {
+      animation: hr-cell 180ms linear both;
+    }
+    :root:not([data-calm="true"]) .hr-cut[data-cut] {
+      animation: hr-cut-open 180ms cubic-bezier(0.215, 0.61, 0.355, 1) backwards;
+    }
+    :root:not([data-calm="true"]) .hr-cut[data-cut]::after {
+      animation: hr-cut-bar 180ms cubic-bezier(0.645, 0.045, 0.355, 1) 90ms backwards;
+    }
+  }
+
+  /* Larger screens only: a phone keeps to two things that move, the photo's sweep and the
+     temperature's roll. */
+  @media (prefers-reduced-motion: no-preference) and (min-width: 48rem) {
+    /* The city's name rises out of a mask each time it is set: at the start and on a new city.
+       The mask is let go at the end, so the name's soft shadow is whole again. */
+    :root:not([data-calm="true"]) .hr-city {
+      animation: hr-city-in 640ms var(--ease-quart) 120ms backwards;
+    }
+    /* The sun's path draws up to the present, then the dot lands on it. */
+    :root:not([data-calm="true"]) .hr-arc-done {
+      animation: hr-arc-draw 900ms var(--ease-quart) 200ms backwards;
+    }
+    :root:not([data-calm="true"]) .hr-arc-dot {
+      transform-box: fill-box;
+      transform-origin: 50% 50%;
+      animation: hr-dot-in 320ms var(--ease-quart) 900ms backwards;
+    }
+    /* The hour columns rise one after another, 30 ms apart. */
+    :root:not([data-calm="true"]) .hr-hour {
+      animation: hr-rise 420ms var(--ease-quart) backwards;
+      animation-delay: calc(260ms + var(--hr-i, 0) * 30ms);
+    }
+    /* The photo moves at nine tenths of the page: 100 px behind for every 1000 px scrolled. The
+       browser drives it from the scroll position itself; where it cannot, the photo stays put. */
+    @supports (animation-timeline: scroll()) {
+      :root:not([data-calm="true"]) .hr-parallax {
+        animation: hr-parallax linear both;
+        animation-timeline: scroll(root block);
+        animation-range: 0px 1000px;
+      }
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hr-hour {
+      transition: background-color 200ms var(--ease-quart);
+    }
+    .hr-hour:hover {
+      background-color: rgb(221 221 221 / 0.07);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Preferences                                                       */
+  /* ---------------------------------------------------------------- */
+
+  @media (prefers-reduced-motion: reduce) {
+    .hr-switch,
+    .hr-switch > span,
+    .hr-hour {
+      transition: none;
+    }
+  }
+  :root[data-calm="true"] :is(.hr-switch, .hr-switch > span, .hr-hour) {
+    transition: none;
+  }
+  :root[data-calm="true"] .hr-cells {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hr-cells {
+      display: none;
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    .hr-station {
+      border-color: var(--color-line-strong);
+    }
+    .hr-hours-row {
+      border-color: var(--color-ink-muted);
+    }
+    .hr-hour::before {
+      background-color: var(--color-ink-muted);
+    }
+    .hr-switch {
+      border-color: var(--color-ink-muted);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .hr-station,
+    .hr-hours-row,
+    .hr-switch {
+      border-color: CanvasText;
+    }
+    .hr-rain-bar > i,
+    .hr-scale-mark,
+    .hr-mark {
+      background-color: Highlight;
+      forced-color-adjust: none;
+    }
+    .hr-switch[aria-checked="true"] {
+      background-color: Highlight;
+    }
+    .hr-arc-done {
+      stroke: Highlight;
+    }
+    .hr-arc-dot {
+      fill: Highlight;
+    }
+  }
+}

@@ -1,0 +1,587 @@
+/*
+ * The frame of the signed-in app: the instrument bar that stays at the top of the screen, the
+ * ruler of ticks under it that fills with the page's scroll, the side column that stays in view,
+ * its three-way switch, the footer stamp, and the phone dock.
+ *
+ * Everything that moves here moves by transform, opacity or clip-path. The entrance runs once per
+ * page load from plain CSS, so it starts with the server's HTML and never waits for script; it is
+ * for wide screens only (a phone already has the station and one panel moving), and reduced
+ * motion and Calm mode get the finished frame at once.
+ */
+@layer theme, base, components, utilities;
+
+@layer components {
+  :root {
+    --fr-row-h: 3.5rem;
+    /* Phones: a 2 px line lies over the bar's foot, so the bar is its row and nothing more. */
+    --fr-strip-h: 0px;
+    --fr-bar-h: calc(var(--fr-row-h) + var(--fr-strip-h));
+  }
+  @media (min-width: 64rem) {
+    :root {
+      --fr-strip-h: 0.625rem;
+    }
+  }
+
+  /* Keyboard focus and "scroll to" never land under the bar (WCAG 2.4.11). */
+  html:has(.fr-bar) {
+    scroll-padding-top: calc(env(safe-area-inset-top, 0px) + var(--fr-bar-h) + 1rem);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Instrument bar                                                    */
+  /* ---------------------------------------------------------------- */
+
+  /* Solid, so the page scrolls away beneath it; the same bar as the opening page. */
+  .fr-bar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    padding-top: env(safe-area-inset-top, 0px);
+    background-color: var(--color-bg);
+  }
+  .fr-bar-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: var(--fr-row-h);
+    padding-right: max(1rem, env(safe-area-inset-right));
+    padding-left: max(1rem, env(safe-area-inset-left));
+    /* The dash that runs along the hairline on load leaves by the right edge: it must not widen
+       the page while it does. Clip, not hidden: the bar stays a plain box, not a scroller. */
+    overflow-x: clip;
+  }
+  /* The hairline under the bar. A pseudo-element, not a border: it can draw across on load, and
+     the active tab's orange rule lies exactly on it. */
+  .fr-bar-row::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background-color: var(--color-hair-strong);
+    transform-origin: 0 50%;
+    transition: background-color 220ms var(--ease-quart);
+    pointer-events: none;
+  }
+  /* Once the page has moved under the bar its edge reads a little harder. */
+  .fr-bar[data-scrolled] .fr-bar-row::before {
+    background-color: rgb(221 221 221 / 0.42);
+  }
+  /* One orange dash that runs along the hairline on load. At rest it is not there. */
+  .fr-bar-row::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 9rem;
+    height: 1px;
+    background-color: var(--color-accent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .fr-word {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+  .fr-tabs {
+    display: none;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .fr-tools {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+
+  /* A view tab: its index, then its name in mono. The rule under it (hud-rule) grows from the
+     left for the current view and under the pointer. Its colour change is timed by the shared
+     press rule, which every control here carries. */
+  .fr-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+    height: 100%;
+    min-height: 2.75rem;
+    padding: 0 1.125rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--color-ink-muted);
+  }
+  .fr-tab[aria-current="page"] {
+    color: var(--color-ink);
+  }
+  /* The map column before the page wakes up: a mono tag and a 12-cell bar, no "loading" words. */
+  .fr-map-ph {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 1rem;
+  }
+  .fr-map-ph-bar {
+    display: flex;
+    gap: 3px;
+    width: 9rem;
+  }
+  .fr-map-ph-bar > i {
+    flex: 1;
+    height: 6px;
+    background-color: var(--color-ink);
+    opacity: 0.14;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .fr-map-ph-bar > i {
+      animation: fr-cell 480ms steps(1) infinite;
+      animation-delay: calc(var(--hud-i, 0) * 40ms);
+    }
+  }
+  @keyframes fr-cell {
+    50% {
+      opacity: 1;
+      background-color: var(--color-accent);
+    }
+  }
+
+  /* The current view's mark: a 6 px orange square that snaps in (scale from 0), nothing for the rest. */
+  .fr-tab-sq {
+    display: block;
+    flex-shrink: 0;
+    width: 6px;
+    height: 6px;
+    background-color: var(--color-accent);
+    transform: scale(0);
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .fr-tab-sq[data-active] {
+    transform: scale(1);
+  }
+  .fr-tab:not([aria-current="page"]) .fr-tab-sq {
+    width: 0;
+    margin-right: -0.625rem;
+  }
+  .fr-bar .fr-tab::after {
+    height: 2px;
+    transition-duration: 160ms;
+  }
+  /* A view changed from the keyboard shows its rule at once: nothing animates after a key. */
+  .fr-bar .fr-tab:focus-visible::after,
+  .fr-seg .fr-seg-btn:focus-visible::after {
+    transition: none;
+  }
+
+  /* The shortcut inside the search box. It follows the button's own colour, so it inverts with it. */
+  .fr-kbd {
+    padding: 0.1875rem 0.375rem;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-xs);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1;
+    opacity: 0.7;
+  }
+
+  /* The ruler under the bar: ticks hang from the hairline and fill in orange with the page's
+     scroll; the figure at its end is the same reading in digits. Decoration, wide screens only. */
+  .fr-strip {
+    display: none;
+    align-items: flex-start;
+    gap: 0.75rem;
+    height: var(--fr-strip-h);
+    padding-right: max(1rem, env(safe-area-inset-right));
+    padding-left: max(1rem, env(safe-area-inset-left));
+  }
+  .fr-ticks {
+    flex: 1 1 0;
+    min-width: 0;
+    height: var(--fr-strip-h);
+    /* The kit's ticks stand on a floor; these hang from the bar. */
+    transform: scaleY(-1);
+  }
+  .fr-pos {
+    flex-shrink: 0;
+    width: 3ch;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: var(--fr-strip-h);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--color-ink-muted);
+    /* Its text is rewritten as the page scrolls: nothing outside this box is laid out again. */
+    contain: strict;
+    height: var(--fr-strip-h);
+  }
+  /* Phones: how far down the page is, as a thin line along the bar's foot. */
+  .fr-line {
+    position: absolute;
+    inset: auto 0 0;
+    display: block;
+    height: 2px;
+    background-color: var(--color-accent);
+    transform-origin: 0 50%;
+    pointer-events: none;
+  }
+
+  @media (min-width: 48rem) {
+    .fr-bar-row,
+    .fr-strip {
+      padding-right: 1.5rem;
+      padding-left: 1.5rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    /* Wordmark at the left edge, tools at the right edge, the views dead centre. */
+    .fr-bar-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 1rem;
+    }
+    .fr-word {
+      justify-self: start;
+    }
+    .fr-tabs {
+      display: flex;
+      align-self: stretch;
+      align-items: stretch;
+    }
+    .fr-tabs > li {
+      display: flex;
+    }
+    .fr-tools {
+      justify-self: end;
+      margin-left: 0;
+    }
+    .fr-strip {
+      display: flex;
+    }
+    .fr-line {
+      display: none;
+    }
+
+    /* The side columns: under the bar, as tall as the screen allows, kept in view while the
+       cards scroll. */
+    .fr-rail {
+      position: sticky;
+      top: calc(var(--fr-bar-h) + 1.25rem);
+      height: calc(100dvh - var(--fr-bar-h) - 2.5rem);
+    }
+  }
+
+  /* A short phone on its side: the bar scrolls away with the page, like the dock does. */
+  @media (max-height: 30rem) and (max-width: 63.99rem) {
+    .fr-bar {
+      position: static;
+    }
+    html:has(.fr-bar) {
+      scroll-padding-top: 1rem;
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Side column switch (agent, map, news)                             */
+  /* ---------------------------------------------------------------- */
+
+  .fr-seg {
+    display: grid;
+    flex-shrink: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 1px solid var(--color-hair);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface);
+  }
+  .fr-seg-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+  }
+  .fr-seg-btn + .fr-seg-btn {
+    border-left: 1px solid var(--color-hair);
+  }
+  .fr-seg-btn[aria-pressed="true"] {
+    color: var(--color-ink);
+  }
+  .fr-seg .fr-seg-btn::after {
+    height: 2px;
+    transition-duration: 160ms;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Footer stamp                                                      */
+  /* ---------------------------------------------------------------- */
+
+  .fr-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--color-hair);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Phone dock                                                        */
+  /* ---------------------------------------------------------------- */
+
+  /* Solid: nothing of the page shows through the composer or the tab bar. The page keeps the
+     dock's measured height free at its foot (--dock-h), so nothing ends up under it either. */
+  .fr-dock {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--color-hair-strong);
+    background-color: var(--color-bg);
+  }
+  .fr-dock-tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    min-width: 0;
+    min-height: 3rem;
+    padding-top: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    /* A long word in a narrow tab breaks at a syllable where the browser knows the language. */
+    hyphens: auto;
+    color: var(--color-ink-muted);
+  }
+  /* A thumb expects an answer sooner than a mouse: the press settles in 100 ms. */
+  .fr-dock .fr-dock-tab {
+    transition:
+      scale 100ms var(--ease-quart),
+      color 120ms ease,
+      opacity 120ms ease;
+  }
+  /* Every tab hangs from a short grey tick; the part of the page on screen has a full orange one. */
+  .fr-dock-tab::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 2px;
+    height: 0.375rem;
+    margin-left: -1px;
+    background-color: rgb(221 221 221 / 0.26);
+    transform: scaleY(0.5);
+    transform-origin: 50% 0;
+    transition:
+      transform 120ms var(--ease-quart),
+      background-color 120ms var(--ease-quart);
+  }
+  .fr-dock-tab[aria-current] {
+    color: var(--color-accent);
+  }
+  .fr-dock-tab[aria-current]::before {
+    background-color: var(--color-accent);
+    transform: scaleY(1);
+  }
+  /* Spoken answers on: the label stays muted like its neighbours (only the part on screen is lit);
+     its tick turns orange and full, so "on" reads without a second active label. */
+  .fr-dock-tab[aria-pressed="true"]::before {
+    background-color: var(--color-accent);
+    transform: scaleY(1);
+  }
+  .fr-dock-tab[aria-disabled="true"] {
+    opacity: 0.6;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .fr-tab:hover,
+    .fr-seg-btn:hover,
+    .fr-dock-tab:hover:not([aria-current]) {
+      color: var(--color-ink);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* The entrance: once per page load, wide screens, 1.1 s in all      */
+  /* ---------------------------------------------------------------- */
+
+  @keyframes fr-draw {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes fr-dash {
+    0% {
+      transform: translateX(-9rem);
+      opacity: 1;
+    }
+    85% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(100vw);
+      opacity: 0;
+    }
+  }
+  @keyframes fr-in {
+    from {
+      clip-path: inset(0 100% 0 0);
+      transform: translateY(8px);
+      opacity: 0.4;
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+  @keyframes fr-wipe {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+
+  @keyframes fr-ruler-window {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes fr-ruler-fill {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+
+  /* Where the browser can tie an animation to the page's scroll, the ruler and the phone's line
+     follow it there, off the main thread, so they keep moving through a busy frame. They show
+     exactly what the script would have written (the same two transforms over the same range), and
+     script alone drives them everywhere else and in still mode. A page too short to scroll has no
+     such timeline, and the ruler rests empty. */
+  @supports (animation-timeline: scroll()) {
+    @media (prefers-reduced-motion: no-preference) {
+      :root:not([data-calm="true"]) .fr-ticks .hud-ticks-window {
+        animation: fr-ruler-window linear both;
+        animation-timeline: scroll(root block);
+      }
+      :root:not([data-calm="true"]) .fr-ticks .hud-ticks-fill {
+        animation: fr-ruler-fill linear both;
+        animation-timeline: scroll(root block);
+      }
+      :root:not([data-calm="true"]) .fr-line {
+        animation: fr-draw linear both;
+        animation-timeline: scroll(root block);
+      }
+    }
+  }
+
+  /* Each animation only fills backwards: when it ends the element is plain again, with no clip
+     left to cut a focus ring and no transform left to trap a positioned child. */
+  @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+    :root:not([data-calm="true"]) .fr-bar-row::before {
+      animation: fr-draw 900ms var(--ease-quart) backwards;
+    }
+    :root:not([data-calm="true"]) .fr-bar-row::after {
+      animation: fr-dash 1000ms var(--ease-quart) 80ms backwards;
+    }
+    :root:not([data-calm="true"]) :is(.fr-word, .fr-tabs > li, .fr-tools > *, .fr-seg) {
+      animation: fr-in 520ms var(--ease-quart) backwards;
+      animation-delay: calc(var(--fr-i, 0) * 40ms);
+    }
+    :root:not([data-calm="true"]) .fr-strip {
+      animation: fr-wipe 900ms var(--ease-quart) 200ms backwards;
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Preferences                                                       */
+  /* ---------------------------------------------------------------- */
+
+  @media (prefers-reduced-motion: reduce) {
+    .fr-bar-row::before,
+    .fr-dock-tab::before {
+      transition: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fr-bar .fr-tab::after,
+    .fr-seg .fr-seg-btn::after {
+      transition: none;
+    }
+    /* A press changes colour only, as everywhere else. */
+    .fr-dock .fr-dock-tab {
+      transition:
+        color 120ms ease,
+        opacity 120ms ease;
+    }
+  }
+  :root[data-calm="true"] :is(.fr-bar-row, .fr-dock-tab)::before,
+  :root[data-calm="true"] :is(.fr-bar .fr-tab, .fr-seg .fr-seg-btn)::after {
+    transition: none;
+  }
+  :root[data-calm="true"] .fr-dock .fr-dock-tab {
+    transition:
+      color 120ms ease,
+      opacity 120ms ease;
+  }
+
+  @media (prefers-contrast: more) {
+    .fr-bar-row::before {
+      background-color: var(--color-ink-muted);
+    }
+    .fr-seg,
+    .fr-seg-btn + .fr-seg-btn,
+    .fr-foot,
+    .fr-dock {
+      border-color: var(--color-line-strong);
+    }
+  }
+
+  /* Windows high contrast paints no backgrounds: the edges become real borders. */
+  @media (forced-colors: active) {
+    .fr-bar-row {
+      border-bottom: 1px solid CanvasText;
+    }
+    .fr-seg,
+    .fr-seg-btn + .fr-seg-btn,
+    .fr-foot,
+    .fr-dock {
+      border-color: CanvasText;
+    }
+    .fr-dock-tab[aria-current]::before,
+    .fr-line {
+      background-color: Highlight;
+    }
+  }
+}

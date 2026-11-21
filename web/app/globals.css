@@ -739,3 +739,30 @@
   color: var(--color-ink-muted);
   font-size: 1rem;
 }
+
+/* ------------------------------------------------------------------ */
+/* Instrument look of the signed-in app (components/v6/hud.css)        */
+/* ------------------------------------------------------------------ */
+/* Added beside the tokens above, never in place of one. Hairlines are the ink at two strengths, so
+   a box reads the same on a panel and over a photo. The three sizes are the app's display steps:
+   a mono readout, a headline, and the giant figure a screen is built around. */
+@theme static {
+  --color-hair: rgb(221 221 221 / 0.14);
+  --color-hair-strong: rgb(221 221 221 / 0.26);
+
+  --text-readout: 0.75rem;
+  --text-readout--line-height: 1.5;
+  --text-readout--font-weight: 400;
+  --text-headline: clamp(2.5rem, 5vw, 4.5rem);
+  --text-headline--line-height: 0.92;
+  --text-headline--font-weight: 500;
+  --text-giant: clamp(6rem, 14vw, 12.5rem);
+  --text-giant--line-height: 0.9;
+  --text-giant--font-weight: 400;
+}
+/* Display figures and headlines: the sans, tight, tabular. Pair with text-giant or text-headline. */
+@utility figure {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+}

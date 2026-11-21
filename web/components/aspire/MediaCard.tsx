@@ -3,6 +3,7 @@
 import { X } from "lucide-react";
 import type { Lang } from "@/lib/lang";
 import { isSpotifyId, isVideoId, type MediaAction } from "@/lib/tools/types";
+import { Panel } from "@/components/v6/hud";
 
 const TEXT: Record<Lang, { video: string; music: string; playlist: string; player: string; close: string }> = {
   mn: { video: "Видео", music: "Хөгжим", playlist: "Жагсаалт", player: "Тоглуулагч", close: "Хаах" },
@@ -12,8 +13,12 @@ const TEXT: Record<Lang, { video: string; music: string; playlist: string; playe
   de: { video: "Video", music: "Musik", playlist: "Playlist", player: "Player", close: "Schließen" },
 };
 
-/** In-app player: YouTube (16:9, privacy-enhanced) or Spotify (compact 152px). Ids are re-checked here. */
-export function MediaCard({ action, lang, onClose }: { action: MediaAction; lang: Lang; onClose?: () => void }) {
+/**
+ * In-app player: YouTube (16:9, privacy-enhanced) or Spotify (compact 152px). Ids are re-checked here.
+ * The player sits in an instrument panel: what it is and where it plays from in mono at the left of
+ * the header, the close control at the right. `index`: the index printed at the right of the header.
+ */
+export function MediaCard({ action, lang, onClose, index }: { action: MediaAction; lang: Lang; onClose?: () => void; index?: string }) {
   const t = TEXT[lang] ?? TEXT.en;
   const video = action.type === "video";
   if (video ? !isVideoId(action.videoId) : !isSpotifyId(action.id) || !["track", "playlist"].includes(action.kind)) return null;
@@ -24,26 +29,25 @@ export function MediaCard({ action, lang, onClose }: { action: MediaAction; lang
     : `https://open.spotify.com/embed/${action.kind}/${action.id}?theme=0`;
 
   return (
-    <section className="hud flex flex-col gap-2 p-3 text-ink" aria-label={`${label}: ${action.title}`}>
-      <header className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-label uppercase tracking-[0.12em] text-ink-muted">
-            {label} / {video ? "YouTube" : "Spotify"}
-          </p>
-          <p className="truncate text-body font-medium">{action.title}</p>
-          {by && <p className="truncate text-small text-ink-muted">{by}</p>}
-        </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t.close}
-            className="grid size-12 shrink-0 place-items-center rounded-full text-ink-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-          >
+    <Panel
+      label={`${label} / ${video ? "YouTube" : "Spotify"}`}
+      index={index}
+      heading="h3"
+      reveal
+      aria-label={`${label}: ${action.title}`}
+      className="cd-chat"
+      action={
+        onClose && (
+          <button type="button" onClick={onClose} aria-label={t.close} className="press hud-btn" data-square>
             <X aria-hidden className="size-5" />
           </button>
-        )}
-      </header>
+        )
+      }
+    >
+      <div className="min-w-0">
+        <p className="cd-title cd-wipe">{action.title}</p>
+        {by && <p className="cd-caption mt-1">{by}</p>}
+      </div>
       <iframe
         src={src}
         title={`${t.player}: ${action.title}`}
@@ -51,8 +55,8 @@ export function MediaCard({ action, lang, onClose }: { action: MediaAction; lang
         allowFullScreen={video}
         loading="lazy"
         referrerPolicy="strict-origin-when-cross-origin"
-        className={video ? "aspect-video w-full rounded-md border-0" : "h-[152px] w-full rounded-md border-0"}
+        className={video ? "cd-player aspect-video" : "cd-player h-[152px]"}
       />
-    </section>
+    </Panel>
   );
 }

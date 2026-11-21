@@ -4,12 +4,33 @@
 // was published; a tap opens the article in a new tab. It uses the v6 card shell (components/v6/Card),
 // so surface, spacing, title and states match the other cards. Headlines are shown as published, in
 // the publisher's own language (marked with lang, so screen readers switch voice).
+//
+// The list is lettered (A. B. C. in orange), the title in the sans, the source and age as one mono
+// line. The row under the pointer shifts 4 px and grows the orange rule; rows wipe in one after
+// another when the headlines arrive, and one scan line crosses the panel when a refresh brings
+// different ones.
 
 import { Newspaper, RefreshCw } from "lucide-react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { detectTextLanguage, HTML_LANG, type Lang } from "@/lib/lang";
 import type { Headline } from "@/lib/news";
+import { useMedia } from "@/lib/display-prefs";
 import { Card } from "@/components/v6/Card";
+import { Reveal, ScanOnChange, type RevealProps } from "@/components/v6/hud";
+import { letterOf } from "@/components/v6/text";
+import "@/components/v6/cards.css";
+
+const PHONE = "(max-width: 47.99rem), (pointer: coarse)";
+
+/**
+ * A list whose rows wipe in one after another the first time it is seen. On a phone the rows are
+ * simply there: the panel around them is already wiping in and its dial is sweeping, and a small
+ * screen shows two moving groups at a time, not three. The traffic and transit cards use it too.
+ */
+export function StaggerRows(props: Omit<RevealProps, "stagger" | "off">) {
+  const phone = useMedia(PHONE);
+  return <Reveal {...props} stagger off={phone} />;
+}
 
 const TEXT: Record<Lang, { title: string; empty: string; unavailable: string; notConfigured: string; retry: string; newTab: string }> = {
   mn: {
@@ -69,8 +90,8 @@ export function ago(iso: string | null, lang: Lang, now = Date.now()): string {
   return rtf.format(-Math.round(min / (24 * 60)), "day");
 }
 
-/** `max`: how many headlines to list (3 keeps a phone screen for the photo). */
-export function NewsStrip({ lang, country, max = 5, index, className }: { lang: Lang; country: string | null; max?: number; index?: number; className?: string }) {
+/** `max`: how many headlines to list (3 keeps a phone screen for the photo). `index`: the panel's index as printed ("004"). */
+export function NewsStrip({ lang, country, max = 5, index, className }: { lang: Lang; country: string | null; max?: number; index?: string | number; className?: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const t = TEXT[lang];
@@ -107,7 +128,7 @@ export function NewsStrip({ lang, country, max = 5, index, className }: { lang: 
   };
 
   const headlines = state.status === "ok" ? state.headlines.slice(0, max) : [];
-  const credit = <p className="text-meta text-ink-faint">newsdata.io</p>;
+  const credit = <p className="cd-caption">newsdata.io</p>;
   return (
     <Card
       title={t.title}
@@ -125,29 +146,36 @@ export function NewsStrip({ lang, country, max = 5, index, className }: { lang: 
             {state.notConfigured ? t.notConfigured : t.unavailable}
           </p>
           {!state.notConfigured && (
-            <button type="button" onClick={retry} className="press v6-chip min-h-11 gap-2 px-4">
+            <button type="button" onClick={retry} className="press hud-btn">
               <RefreshCw aria-hidden className="size-4" />
               {t.retry}
             </button>
           )}
         </div>
       ) : (
-        <ul className="-my-1 divide-y divide-line">
-          {headlines.map((h, i) => {
-            const when = ago(h.publishedAt, lang);
-            return (
-              <li key={`${i}-${h.url}`}>
-                <a href={h.url} target="_blank" rel="noopener noreferrer" className="press group flex min-h-11 flex-col justify-center gap-0.5 py-2.5">
-                  <span lang={HTML_LANG[detectTextLanguage(h.title, lang)]} className="line-clamp-2 text-copy text-ink group-hover:underline">
-                    {h.title}
-                  </span>
-                  <span className="num truncate text-meta text-ink-faint">{[h.source, when].filter(Boolean).join(" · ")}</span>
-                  <span className="sr-only">, {t.newTab}</span>
-                </a>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {/* Mounted with the first headlines, so only a later refresh that changes them sends the line across. */}
+          {headlines.length > 0 && <ScanOnChange watch={headlines.map((h) => h.url).join("|")} />}
+          <StaggerRows as="ul" className="cd-rows cd-shove">
+            {headlines.map((h, i) => {
+              const when = ago(h.publishedAt, lang);
+              return (
+                <li key={`${i}-${h.url}`} className="hud-row" data-shift>
+                  <a href={h.url} target="_blank" rel="noopener noreferrer" className="press cd-row-link">
+                    <span aria-hidden className="hud-letter">{`${letterOf(i)}.`}</span>
+                    <span className="cd-news-text">
+                      <span lang={HTML_LANG[detectTextLanguage(h.title, lang)]} className="line-clamp-2 text-copy font-medium text-ink">
+                        {h.title}
+                      </span>
+                      <span className="readout num truncate text-meta text-ink-faint">{[h.source, when].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className="sr-only">, {t.newTab}</span>
+                  </a>
+                </li>
+              );
+            })}
+          </StaggerRows>
+        </>
       )}
     </Card>
   );

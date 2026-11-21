@@ -84,7 +84,22 @@ describe("Assistant (server render)", () => {
     expect(html).toContain("aspire-core");
     expect(html).toContain("Skip to conversation");
     // The v6 layout: hero, the four cards and the agent panel; no taxi readout anywhere.
-    for (const part of ["Open city map", "Nearby transit", "Live traffic", "Air quality", "Tomorrow&#x27;s sunrise", "Your city agent"]) expect(html).toContain(part);
+    for (const part of ["Open city map", "Nearby transit", "Air quality", "Tomorrow&#x27;s sunrise", "Your city agent"]) expect(html).toContain(part);
+    // The traffic panel is named plainly in its header (its green dot says that the reading is live).
+    expect(html).toContain('<span class="hud-label-text">Traffic</span>');
+    // The frame: one instrument bar on top with the three indexed views, then the panels numbered in
+    // the order the eye meets them (001 the station, 002 the map and 004 the news are not in this
+    // render: the map is a desktop column and the news waits for the screen language).
+    expect(html).toMatch(/<header class="fr-bar"><nav aria-label="Main" class="fr-bar-row">/);
+    expect(html.match(/class="fr-bar"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-current="page" class="press hud-rule fr-tab"><span aria-hidden="true" class="fr-tab-sq" data-active="true"><\/span>/);
+    const page = html.slice(html.indexOf("</header>"));
+    const indices = [...page.matchAll(/class="hud-index[^"]*"[^>]*>(\d{3})</g)].map((m) => m[1]);
+    expect(indices.filter((n) => n !== "001")).toEqual(["003", "005", "006", "007"]);
+    // Phones (what the server renders): a solid dock whose first tab marks the part on screen.
+    expect(html).toMatch(/<div class="fr-dock fixed inset-x-0 z-20 /);
+    expect(html).toMatch(/class="v6-dock-nav [^"]*"><button type="button" aria-current="true" class="press fr-dock-tab">/);
+    expect(html.match(/class="press fr-dock-tab"/g)).toHaveLength(5);
     expect(html).not.toMatch(/taxi/i);
     expect(html).not.toMatch(/[\p{Extended_Pictographic}\u{2190}-\u{21FF}\u{2600}-\u{27BF}]/u);
   });

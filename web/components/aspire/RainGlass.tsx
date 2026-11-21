@@ -2,7 +2,8 @@
 
 // Rain on the glass over the hero photo: drops bead up, merge, and run down leaving small drops behind.
 // Each drop is a little lens that shows a blurred, upside-down piece of the photo behind it, with a
-// dark rim and a highlight. One WebGL canvas, no dependency. Sky mounts it only for drizzle, rain and
+// dark rim and a highlight. The photo under the glass is shown in monochrome, so the lens shows its
+// piece of it in monochrome too. One WebGL canvas, no dependency. Sky mounts it only for drizzle, rain and
 // storm over a photo. No WebGL: nothing is drawn (Sky's 2D streaks stay). A photo host without CORS:
 // the drops are plain glassy beads. Still (reduced motion or Calm): one settled frame, no loop.
 
@@ -127,7 +128,8 @@ void main() {
   float d = length(l);
   if (d > 1.0) discard;
   float z = sqrt(1.0 - d * d);
-  vec3 col = mix(vec3(0.62, 0.68, 0.76), texture2D(uTex, vUv).rgb, uHasTex);
+  float luma = dot(texture2D(uTex, vUv).rgb, vec3(0.299, 0.587, 0.114));
+  vec3 col = mix(vec3(0.68), vec3(luma), uHasTex);
   col *= 1.0 - 0.45 * smoothstep(0.55, 1.0, d);
   col += 0.22 * smoothstep(0.6, 1.0, d) * max(0.0, l.y);
   col += 0.6 * pow(max(0.0, dot(normalize(vec3(l, z)), normalize(vec3(-0.4, -0.6, 0.7)))), 28.0);

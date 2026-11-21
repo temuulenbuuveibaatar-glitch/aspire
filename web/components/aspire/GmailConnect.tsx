@@ -57,7 +57,7 @@ const CAL_TEXT: Record<Lang, Labels> = {
 };
 
 const primary =
-  "press inline-flex min-h-14 items-center justify-center gap-2 rounded-md bg-accent px-6 text-body font-semibold text-on-accent hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-60";
+  "hud-btn min-h-14 whitespace-normal border-accent bg-accent px-6 py-2 text-on-accent hover:border-ink hover:bg-ink disabled:cursor-not-allowed";
 
 /**
  * Settings, Connections: Gmail and Google Calendar. Sign-in asks Google only for basic scopes;
@@ -113,10 +113,10 @@ function GoogleScope({ t, scopes, icon: Icon, name, text }: { t: T; scopes: stri
 
   return (
     <section className="mt-6">
-      <h3 className="mb-3 flex items-center gap-2 text-label tracking-[0.08em] text-ink-muted uppercase">
-        <Icon className="size-5 text-accent" aria-hidden /> {name}
+      <h3 className="hud-label mb-3 items-center">
+        <Icon className="size-4 shrink-0 text-accent" aria-hidden /> <span className="hud-label-text">{name}</span>
       </h3>
-      <div className="panel rounded-lg p-5">
+      <div className="ms-box bg-surface">
         {!isLoaded ? (
           <p className="flex min-h-12 items-center gap-2 text-ink-muted" role="status">
             <LoaderCircle className="size-6 animate-spin" aria-hidden />

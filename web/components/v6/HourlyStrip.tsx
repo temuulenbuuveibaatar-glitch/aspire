@@ -1,7 +1,10 @@
-// The forecast strip under the hero (spec: HourlyStrip { hours, locale }). Hours scroll sideways (the
-// only sideways scroller on the page); the chance of rain sets the icon's opacity and is also said in
-// words. With no hourly data it shows the 3-day forecast instead, never invented hours.
+// The forecast strip under the station (spec: HourlyStrip { hours, locale }): hairline columns, one
+// per hour, each with the time, the sky's icon and the temperature. The chance of rain rises along
+// the column's own hairline as a thin bar and is also said in words. Hours scroll sideways (the only
+// sideways scroller on the page). With no hourly data it shows the 3-day forecast instead, never
+// invented hours.
 
+import type { CSSProperties } from "react";
 import { Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Moon, Sun, type LucideIcon } from "lucide-react";
 import type { AmbientDay, AmbientHour, SkyKind } from "@/lib/ambient-types";
 import { HTML_LANG, type Lang } from "@/lib/lang";
@@ -36,6 +39,8 @@ interface HourlyStripProps {
 
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const pct = (n: unknown) => (finite(n) ? Math.round(Math.min(100, Math.max(0, n))) : null);
+/** Columns past this one rise together with it: the entrance never runs long (hero.css .hr-hour). */
+const LAST_STEP = 14;
 
 export function HourlyStrip({ lang, hours, days, timeZone, imperial = false, coords, now = null }: HourlyStripProps) {
   const t = textFor(lang);
@@ -65,27 +70,46 @@ export function HourlyStrip({ lang, hours, days, timeZone, imperial = false, coo
         precip: pct(d.precipChance),
       }));
   if (!cells.length) return null;
+  // The word for the chance is printed once, in the first column that has one; the rest show the
+  // figure alone and keep the whole phrase for a screen reader.
+  const worded = cells.findIndex((c) => c.precip != null);
   return (
     <div className="min-w-0">
-      {!hourly.length && <p className="mb-1 text-meta text-ink-muted">{t.nextDays}</p>}
+      {!hourly.length && <p className="hud-readout mb-2 text-ink">{t.nextDays}</p>}
       {/* The scroller is focusable and named so keyboard users can scroll it (Safari, WCAG 2.1.1). */}
-      <div role="region" aria-label={hourly.length ? t.hourly : t.nextDays} tabIndex={0} className="v6-scroll-x -mx-1 snap-x overflow-x-auto px-1 pb-1">
-      <ol className="flex gap-1" data-mode={hourly.length ? "hourly" : "days"}>
-        {cells.map((c) => {
-          const Icon = skyIcon(c.kind, c.isDay);
-          return (
-            <li key={c.key} className="flex min-w-[76px] flex-1 snap-start flex-col items-center gap-1 py-1 text-center">
-              <span className="num text-meta text-ink-muted">{c.label}</span>
-              <span className="flex items-center gap-1.5">
-                <Icon aria-hidden className="size-5" style={{ opacity: c.precip == null ? 1 : 0.55 + (0.45 * c.precip) / 100 }} />
-                <span className="num text-[1.0625rem] font-medium text-ink">{c.value}</span>
-                <span className="sr-only">{t.kinds[c.kind]}</span>
-              </span>
-              {c.precip != null && <span className="num text-meta text-ink-muted">{fill(t.rainPct, { n: c.precip })}</span>}
-            </li>
-          );
-        })}
-      </ol>
+      <div role="region" aria-label={hourly.length ? t.hourly : t.nextDays} tabIndex={0} className="v6-scroll-x snap-x overflow-x-auto">
+        <ol className="hr-hours-row" data-mode={hourly.length ? "hourly" : "days"}>
+          {cells.map((c, i) => {
+            const Icon = skyIcon(c.kind, c.isDay);
+            const phrase = c.precip == null ? "" : fill(t.rainPct, { n: c.precip });
+            return (
+              <li key={c.key} className="hr-hour" style={{ "--hr-i": Math.min(i, LAST_STEP), "--hr-rain": (c.precip ?? 0) / 100 } as CSSProperties}>
+                {c.precip != null && (
+                  <span aria-hidden className="hr-rain-bar">
+                    <i />
+                  </span>
+                )}
+                <span className="hud-readout text-ink">{c.label}</span>
+                <span className="hr-hour-main">
+                  <Icon aria-hidden className="size-5 shrink-0" />
+                  <span className="hr-hour-temp">{c.value}</span>
+                  <span className="sr-only">{t.kinds[c.kind]}</span>
+                </span>
+                {c.precip != null &&
+                  (i === worded ? (
+                    <span className="hud-readout text-ink">{phrase}</span>
+                  ) : (
+                    <>
+                      <span aria-hidden className="hud-readout text-ink">
+                        {`${c.precip}%`}
+                      </span>
+                      <span className="sr-only">{phrase}</span>
+                    </>
+                  ))}
+              </li>
+            );
+          })}
+        </ol>
       </div>
     </div>
   );

@@ -1,10 +1,13 @@
-// Air quality (spec improvement 8): the US AQI number with its category word (colour is never the
-// only signal), a marker on the six-band scale, advice, PM2.5 when known, and the source line.
+// Air quality (spec improvement 8): a dial whose arc is the US AQI's place on the six-band scale,
+// with the number at its centre; the category word in a tag with its band's colour beside it (colour
+// is never the only signal); the six bands as a barcode with a marker; advice, PM2.5 when known, and
+// the source line. The styles are in hero.css, which the station loads.
 
 import { Wind } from "lucide-react";
 import { AQI_ORDER, aqiCategory, type AmbientAir } from "@/lib/ambient-types";
 import type { Lang } from "@/lib/lang";
 import { Card, type CardState, type Provenance } from "@/components/v6/Card";
+import { Gauge, Odometer } from "@/components/v6/hud";
 import { textFor } from "@/components/v6/text";
 
 /** Upper bound of each band, good to hazardous. */
@@ -25,7 +28,8 @@ interface AirCardProps {
   pm25?: number | null;
   prov?: Provenance | null;
   state?: CardState;
-  index?: number;
+  /** The panel's three digits ("006"); a plain number only sets its place in the entrance order. */
+  index?: string | number;
   onRetry?: () => void;
   className?: string;
 }
@@ -39,32 +43,43 @@ export function AirCard({ lang, air, pm25, prov, state = "ready", index, onRetry
   const cat = aqiCategory(aqi);
   const sev = AQI_ORDER.indexOf(cat);
   const advice = t.advice[sev === 0 ? 0 : sev <= 2 ? 1 : 2];
+  const at = aqiPosition(aqi);
   return (
     <Card title={t.air} icon={<Wind />} lang={lang} state={state} prov={prov} index={index} onRetry={onRetry} className={className}>
-      <div className="flex items-center gap-3">
-        <data value={aqi} className="num text-[3rem] leading-none font-light text-ink">
-          {aqi}
-        </data>
-        <span className="rounded-md px-2 py-0.5 text-meta" style={{ background: `color-mix(in srgb, var(--color-aqi-${sev + 1}) 22%, transparent)`, color: "var(--color-ink)" }}>
-          {t.aqi[cat]}
-        </span>
-      </div>
-      <p className="mt-1 text-meta text-ink-muted">{t.usAqi}</p>
-      <div className="relative mt-3" role="img" aria-label={`${t.usAqi} ${aqi}, ${t.aqi[cat]}`}>
-        <div className="flex gap-1">
-          {BANDS.map((_, i) => (
-            <span key={i} className="h-1.5 flex-1 rounded-full" style={{ background: `var(--color-aqi-${i + 1})`, opacity: i === sev ? 1 : 0.55 }} />
-          ))}
+      <div className="hr-air flex flex-col gap-3.5">
+        <div className="hr-air-top">
+          {/* One image for a screen reader: "US AQI: 57, Moderate". The figure inside is its picture,
+              so the dial draws no cross through its centre. */}
+          <Gauge value={at} min={0} max={1} label={t.usAqi} valueText={`${aqi}, ${t.aqi[cat]}`} crosshair={false} className="hr-air-gauge">
+            <data value={aqi} className="hr-air-figure">
+              <Odometer value={aqi} />
+            </data>
+            <span className="hud-readout hr-air-unit" data-muted>
+              {t.usAqi}
+            </span>
+          </Gauge>
+          <div className="flex min-w-0 flex-col items-start gap-2">
+            <span className="hud-tag hr-air-tag">
+              <span aria-hidden className="hr-air-swatch" style={{ background: `var(--color-aqi-${sev + 1})` }} />
+              {t.aqi[cat]}
+            </span>
+            <p className="text-copy text-ink-muted">{advice}</p>
+          </div>
         </div>
-        <span aria-hidden className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg bg-ink" style={{ left: `${(aqiPosition(aqi) * 100).toFixed(1)}%` }} />
+        {/* The scale: decoration, the dial above already says the number and its band. */}
+        <div aria-hidden className="hr-scale">
+          {BANDS.map((_, i) => (
+            <i key={i} data-on={i === sev ? "" : undefined} data-past={i < sev ? "" : undefined} />
+          ))}
+          <span className="hr-scale-mark" style={{ left: `${(at * 100).toFixed(1)}%` }} />
+        </div>
+        {pm25 != null && Number.isFinite(pm25) && (
+          <p className="hud-readout hr-pm" data-muted>
+            <span>PM2.5</span>
+            <span className="text-ink normal-case">{Math.round(pm25)} µg/m³</span>
+          </p>
+        )}
       </div>
-      <p className="mt-3 text-copy text-ink-muted">{advice}</p>
-      {pm25 != null && Number.isFinite(pm25) && (
-        <p className="num mt-2 flex justify-between text-meta text-ink-muted">
-          <span>PM2.5</span>
-          <span className="text-ink">{Math.round(pm25)} µg/m³</span>
-        </p>
-      )}
     </Card>
   );
 }
