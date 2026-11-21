@@ -1,6 +1,7 @@
 // Automatic language detection for the 5 supported languages.
-// No settings: every message is detected on its own, so switching
-// language mid-conversation just works.
+// Every message is detected on its own, so switching language mid-conversation just works.
+// One setting sits on top: a person can say which language they speak ("I speak"), because
+// detection alone keeps mistaking Mongolian for Russian.
 
 export const LANGS = ["mn", "zh", "en", "ru", "de"] as const;
 export type Lang = (typeof LANGS)[number];
@@ -20,6 +21,16 @@ export const HTML_LANG: Record<Lang, string> = { mn: "mn", zh: "zh-Hans", en: "e
 export function isLang(x: unknown): x is Lang {
   return typeof x === "string" && (LANGS as readonly string[]).includes(x);
 }
+
+/** The "I speak" choice: one language, or "auto" to detect each message. */
+export type SpeakLang = "auto" | Lang;
+
+export function isSpeakLang(x: unknown): x is SpeakLang {
+  return x === "auto" || isLang(x);
+}
+
+/** What speech engines hear when Mongolian is spoken and nothing told them to expect it. */
+export const HEARD_FOR_MONGOLIAN: readonly string[] = ["ru", "kk"];
 
 /**
  * The best supported language from an Accept-Language header (untrusted input: capped, parsed
@@ -221,4 +232,37 @@ export function chooseSpokenLanguage(
     if (best && bestP >= 0.3) return best;
   }
   return detectTextLanguage(transcript, hint);
+}
+
+// Hands-free: what a person says to close the microphone. Only a whole utterance counts, so
+// "stop the music" or a question about a bus stop still reaches the assistant.
+const STOP_PHRASES = [
+  // English
+  "stop", "stop now", "stop listening", "that is all", "that's all", "that will be all", "goodbye", "bye",
+  // Mongolian
+  "зогс", "зогсоо", "зогсооч", "болоо", "боллоо", "одоо болно", "сонсохоо боль", "сонсохоо зогсоо", "баяртай",
+  // Russian
+  "стоп", "хватит", "хватит слушать", "перестань слушать", "не слушай", "это всё", "на этом всё", "пока", "до свидания",
+  // Chinese
+  "停", "停止", "停下", "停止聆听", "停止收听", "别听了", "不要听了", "就这样", "就这些", "再见", "拜拜",
+  // German
+  "stopp", "halt", "hör auf", "hör auf zuzuhören", "nicht mehr zuhören", "das ist alles", "das war's", "das wär's", "genug", "tschüss", "auf wiedersehen",
+];
+/** Names and polite words that may wrap a stop phrase ("Jarvis, stop please"). */
+const STOP_FILLER = /(?<![\p{L}])(?:aspire|jarvis|жарвис|джарвис|аспайр|please|okay|ok|пожалуйста|bitte|за)(?![\p{L}])|贾维斯|请/gu;
+const stopKey = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/['’ʼ`]/g, "")
+    .replace(STOP_FILLER, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, "");
+const STOP_SET = new Set(STOP_PHRASES.map(stopKey));
+
+/** Is this whole utterance a request to stop listening (in any of the five languages)? */
+export function isStopPhrase(text: string): boolean {
+  if (text.length > 60) return false;
+  const key = stopKey(text);
+  return key.length > 0 && STOP_SET.has(key);
 }

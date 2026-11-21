@@ -98,4 +98,26 @@ export const claude: Brain = {
     }
     throw new Error("Claude did not finish within the step limit");
   },
+
+  // The same model and client as an answer, but with no tools: text being summarised cannot make anything happen.
+  async complete(system, user) {
+    const response = await getClient().beta.messages.create({
+      model: MODEL,
+      // Room for the model's own thinking as well as a short answer.
+      max_tokens: 4000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low" },
+      system,
+      messages: [{ role: "user", content: user }],
+    });
+    if (response.stop_reason === "refusal") throw new Error("Claude declined");
+    const text = response.content
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("")
+      .trim();
+    if (!text) throw new Error("Claude returned no text");
+    return text;
+  },
 };

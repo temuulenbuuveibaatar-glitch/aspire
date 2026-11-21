@@ -22,7 +22,7 @@ interface Content {
 
 let searchSupported = process.env.GEMINI_SEARCH !== "0";
 
-async function call(contents: Content[], note: string, declarations: ReturnType<typeof toolSpecs>): Promise<Content> {
+async function call(contents: Content[], note: string, declarations: ReturnType<typeof toolSpecs>): Promise<{ content: Content; searched: boolean }> {
   const tools: unknown[] = [{ functionDeclarations: declarations }];
   if (searchSupported) tools.push({ googleSearch: {} });
 
@@ -49,10 +49,14 @@ async function call(contents: Content[], note: string, declarations: ReturnType<
     throw new Error(`Gemini error ${res.status}: ${detail}`);
   }
 
-  const data = (await res.json()) as { candidates?: Array<{ content?: Content; finishReason?: string }> };
-  const content = data.candidates?.[0]?.content;
-  if (!content?.parts) throw new Error(`Gemini returned no content (${data.candidates?.[0]?.finishReason ?? "?"})`);
-  return content;
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: Content; finishReason?: string; groundingMetadata?: { webSearchQueries?: unknown[]; groundingChunks?: unknown[] } }>;
+  };
+  const first = data.candidates?.[0];
+  const content = first?.content;
+  if (!content?.parts) throw new Error(`Gemini returned no content (${first?.finishReason ?? "?"})`);
+  const grounding = first?.groundingMetadata;
+  return { content, searched: Boolean(grounding?.webSearchQueries?.length || grounding?.groundingChunks?.length) };
 }
 
 export const gemini: Brain = {
@@ -67,7 +71,10 @@ export const gemini: Brain = {
 
     const note = contextNote(lang, run);
     for (let step = 0; step < MAX_STEPS; step++) {
-      const content = await call(contents, note, toolSpecs(run.ctx));
+      const { content, searched } = await call(contents, note, toolSpecs(run.ctx));
+      // Google Search runs inside Gemini and leaves no tool call behind. It is noted as a step, so the
+      // rules about text written by other people (runTool in shared.ts) count it like any web search.
+      if (searched && !run.steps.some((s) => s.tool === "web_search")) run.steps.push({ tool: "web_search", label: "Web search", ok: true });
       const calls = content.parts.filter((p) => p.functionCall);
       if (calls.length === 0) {
         const reply = forSpeech(
@@ -94,5 +101,30 @@ export const gemini: Brain = {
       });
     }
     throw new Error("Gemini did not finish within the step limit");
+  },
+
+  // No tools and no search here: text being summarised cannot make anything happen.
+  async complete(system, user) {
+    const res = await fetch(ENDPOINT(MODEL), {
+      redirect: "error",
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY ?? "" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: { maxOutputTokens: 2048 },
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    // The error body can echo the request, which here is a person's conversation: only the status is kept.
+    if (!res.ok) throw Object.assign(new Error(`Gemini error ${res.status}`), { status: res.status });
+    const data = (await res.json()) as { candidates?: Array<{ content?: Content }> };
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .filter((p) => p.text && !p.thought)
+      .map((p) => p.text)
+      .join("")
+      .trim();
+    if (!text) throw new Error("Gemini returned no text");
+    return text;
   },
 };

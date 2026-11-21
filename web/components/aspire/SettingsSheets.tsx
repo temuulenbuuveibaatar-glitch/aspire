@@ -170,6 +170,16 @@ export function SettingsBody(p: {
             onChange={(on) => setPrefs({ voice: on })}
           />
         </div>
+        <div className="mb-4">
+          <Toggle
+            label={t.handsFree}
+            help={t.handsFreeHelp}
+            checked={prefs.handsFree}
+            disabled={!speaks(prefs)}
+            t={t}
+            onChange={(on) => setPrefs({ handsFree: on })}
+          />
+        </div>
         <Choices labelledBy={`${id}voice`}>
           {(["jarvis", "friday"] as const).map((v) => (
             <Choice
@@ -248,11 +258,24 @@ export function SettingsBody(p: {
       <Section title={t.language} id={`${id}language`}>
         <Choices labelledBy={`${id}language`}>
           {LANGS.map((l) => (
-            <Choice key={l} pressed={p.lang === l} onClick={() => p.chooseLang(l)}>
+            <Choice key={l} pressed={p.lang === l} onClick={() => { p.chooseLang(l); setPrefs({ homeLang: l }); }}>
               <span lang={HTML_LANG[l]}>{LANG_NAMES[l].native}</span>
             </Choice>
           ))}
         </Choices>
+      </Section>
+      <Section title={t.speakLang} id={`${id}speak`}>
+        <Choices labelledBy={`${id}speak`}>
+          <Choice pressed={prefs.speakLang === "auto"} onClick={() => setPrefs({ speakLang: "auto" })}>
+            {t.speakAuto}
+          </Choice>
+          {LANGS.map((l) => (
+            <Choice key={l} pressed={prefs.speakLang === l} onClick={() => setPrefs({ speakLang: l })}>
+              <span lang={HTML_LANG[l]}>{LANG_NAMES[l].native}</span>
+            </Choice>
+          ))}
+        </Choices>
+        <p className="mt-2 text-small text-ink-muted">{t.speakHelp}</p>
       </Section>
       <DesktopLink lang={p.lang} />
       <p className="mt-3 text-small text-ink-muted">

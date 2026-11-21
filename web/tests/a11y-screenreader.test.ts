@@ -84,12 +84,12 @@ describe("Settings and Memory sheets", () => {
     // Each group is named by the heading just above it, not a repeated aria-label.
     expect(out).not.toMatch(/role="group" aria-label=/);
     const groups = [...out.matchAll(/role="group" aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
-    expect(groups).toHaveLength(5);
+    expect(groups).toHaveLength(6);
     const named = groups.map((ref) => {
       const at = out.search(new RegExp(`<h[34][^>]* id="${ref.replace(/[^\w-]/g, "\\$&")}"`));
       return at < 0 ? null : out.slice(out.indexOf(">", at) + 1, out.indexOf("<", at + 1));
     });
-    expect(named).toEqual([UI.en.voice, UI.en.address, UI.en.textSize, UI.en.units, UI.en.language]);
+    expect(named).toEqual([UI.en.voice, UI.en.address, UI.en.textSize, UI.en.units, UI.en.language, UI.en.speakLang]);
     expect(out).toMatch(/role="switch" aria-checked="false"[^>]*>(?:(?!<\/button>).)*Screen reader mode/);
   });
 

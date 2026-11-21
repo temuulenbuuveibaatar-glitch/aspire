@@ -63,6 +63,8 @@ import { cn } from "@/lib/utils";
 import { isAllowedWebhook } from "@/lib/webhooks";
 
 type Msg = ChatMessage;
+import { useAuth as useChatAuth } from "@clerk/nextjs";
+import { appendChat, loadChat, startNewChat, type ChatInput } from "@/lib/chat-store";
 type SheetName = "settings" | "connections" | "memory" | "menu" | "where" | null;
 /** The desktop right column's tab (below WIDE; wider, all three show at once). */
 type Rail = "agent" | "map" | "news";
@@ -214,6 +216,22 @@ export default function Assistant() {
   const [lang, setLang] = useState<Lang>("en");
   const [langReady, setLangReady] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
+  // The conversation is kept on this device per account, so closing and reopening the site brings it back.
+  const { userId: chatUser } = useChatAuth();
+  const chatRestored = useRef(false);
+  useEffect(() => {
+    if (!chatUser || chatRestored.current) return;
+    chatRestored.current = true;
+    loadChat(chatUser)
+      .then((snap) => {
+        if (snap.messages.length) setMessages((now) => (now.length ? now : (snap.messages as unknown as Msg[])));
+      })
+      .catch(() => {});
+  }, [chatUser]);
+  useEffect(() => {
+    if (!chatUser || !chatRestored.current || !messages.length) return;
+    appendChat(chatUser, messages.filter((m) => !m.error) as unknown as ChatInput[]).catch(() => {});
+  }, [chatUser, messages]);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState("");
   const [alarm, setAlarm] = useState<Reminder | null>(null);
@@ -1304,6 +1322,7 @@ export default function Assistant() {
                 ? undefined
                 : () => {
                     setMessages([]);
+                    if (chatUser) startNewChat(chatUser).catch(() => {});
                     closeSheet();
                   }
             }

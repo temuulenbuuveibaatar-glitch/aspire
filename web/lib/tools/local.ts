@@ -5,8 +5,10 @@
 // bus's data age (ageS); stale buses never get an estimate; a dead feed is reported, never guessed around.
 // Clock times use the person's own time zone (ctx.timeZone), never a fixed offset.
 import { arrivals, CREDIT, findStations, findVehicles, getStatic, isErdenet, liveVehicles, moving, nearestStations, type Station, trip } from "@/lib/erdenet-transit";
+import { keywords } from "@/lib/chat-store";
 import { isGoogleMapsUrl } from "@/lib/links";
 import { directionsUrl, type LatLng, mapsConfigured, type TransitOption, transitOptions } from "@/lib/maps";
+import { MEMORY_MAX } from "@/lib/state";
 import { departuresNear, findPlace, planTrip, TRANSITOUS_CREDIT, TRANSITOUS_SOURCES } from "@/lib/transitous";
 import { clockIn, dayIn, validTimeZone, zonedTime, zoneOr } from "./time";
 import { bool, str, type Tool, type ToolContext } from "./types";
@@ -420,12 +422,69 @@ export const remember: Tool = {
     const key = str(input.key, 60).toLowerCase();
     const value = str(input.value, 200);
     if (!key || !value) return { error: "key and value are required" };
-    if (/password|нууц үг|pin|card|карт|cvv|регистр/i.test(`${key} ${value}`) || /\b\d{13,19}\b/.test(value.replace(/[\s-]/g, ""))) {
+    if (SECRET.test(`${key} ${value}`) || /\b\d{13,19}\b/.test(value.replace(/[\s-]/g, ""))) {
       return { error: "Refused: never store passwords, PINs, card or ID numbers. Warn the person kindly." };
     }
-    if (Object.keys(ctx.device.memory).length >= 40 && !(key in ctx.device.memory)) return { error: "Memory is full" };
+    // A sign-in code is only useful to a thief by the time anyone reads it back.
+    if (ONE_TIME_CODE.test(`${key} ${value}`)) return { error: "Refused: never store one-time or verification codes. Warn the person kindly." };
+    // A saved fact is sent with later questions, so an exact position would travel far more often than the person shares it.
+    if (EXACT_POSITION.test(value)) return { error: "Refused: never store exact coordinates. Save the place name or the address instead." };
+    if (Object.keys(ctx.device.memory).length >= MEMORY_MAX && !(key in ctx.device.memory)) {
+      return { error: `Memory is full (${MEMORY_MAX} facts). Tell the person to delete something in the Memory list first.` };
+    }
     ctx.actions.push({ type: "remember", key, value });
     return { ok: true };
+  },
+};
+
+/** A word standing on its own. \b only knows Latin letters, and these words are also Cyrillic. */
+const whole = (words: string) => `(?<![\\p{L}\\p{N}])(?:${words})(?![\\p{L}\\p{N}])`;
+// "pin" and "card" used to be looked for anywhere in the text, so a fact about shopping, sleeping,
+// an opinion, a cardiologist or potatoes (картошка) was refused as a secret. With 150 facts to
+// keep that happened often. Now they must be words of their own.
+const SECRET = new RegExp(
+  [
+    "passwor[dt]|passcode|kennwort|парол|нууц үг|密码|密碼|银行卡|信用卡|卡号",
+    whole("pins?|pin[- ]?(?:code|kod)|пин|пин[- ]?код|cvv|cvc"),
+    whole("cards?|kreditkarten?|bankkarten?|kartennummer"),
+    "(?<!\\p{L})карт(?!ошк|офел|он|ин|ограф|ридж|ер)",
+    "регистр(?!ац|ир)",
+  ].join("|"),
+  "iu",
+);
+// TAN is the German banking code. On its own the word is also English, so it counts only with digits after it.
+const ONE_TIME_CODE = /\botp\b|one[- ]time (?:code|pass|pin)|verification code|security code|sms code|нэг удаагийн|баталгаажуулах код|код подтверждения|одноразов|验证码|einmalcode|bestätigungscode|\btan\b(?=\D{0,12}\d{4})/i;
+/** Latitude and longitude with four or more decimals: about 10 metres. */
+const EXACT_POSITION = /-?\d{1,3}\.\d{4,}\s*[,;]\s*-?\d{1,3}\.\d{4,}/;
+
+/**
+ * Reads saved facts. With up to MEMORY_MAX facts only the ones that fit the question are written into
+ * the prompt (lib/brain/shared.ts); the rest are listed by label and read through this tool.
+ */
+export const recallMemory: Tool = {
+  name: "recall_memory",
+  label: { mn: "Санах ойгоос хайх", en: "Recall" },
+  description:
+    "Read saved facts about the person from their device memory. Use it when the note lists a label under 'Other saved facts' and you need its value, or to search memory by a word. Give exact labels, or a query, or both.",
+  parameters: {
+    type: "object",
+    properties: {
+      labels: { type: "array", description: "Exact labels to read, e.g. ['daughter phone']", items: { type: "string" } },
+      query: { type: "string", description: "Words to look for in labels and values, e.g. 'doctor'" },
+    },
+    required: [],
+  },
+  async run(input, ctx) {
+    const labels = Array.isArray(input.labels) ? input.labels.slice(0, 20).map((l) => str(l, 60).toLowerCase()).filter(Boolean) : [];
+    const words = keywords(str(input.query, 120));
+    if (!labels.length && !words.length) return { error: "labels or query is required" };
+    const facts: Record<string, string> = {};
+    for (const [k, v] of Object.entries(ctx.device.memory)) {
+      if (Object.keys(facts).length >= 20) break;
+      const hay = `${k} ${v}`.toLowerCase();
+      if (labels.includes(k.toLowerCase()) || words.some((w) => hay.includes(w))) facts[k] = v;
+    }
+    return Object.keys(facts).length ? { facts } : { facts: {}, note: "Nothing saved matches. Do not guess: ask the person." };
   },
 };
 

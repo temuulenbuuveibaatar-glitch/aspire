@@ -16,6 +16,7 @@ import { playMusic, playVideo } from "./media";
 import { newsTools } from "./news";
 import { outdoorTools } from "./outdoor";
 import { poisonTools } from "./poison";
+import { powerUse } from "./power";
 import { taskTools } from "./tasks";
 import type { Tool, ToolContext } from "./types";
 import { calculator, currency, encyclopedia, weather } from "./world";
@@ -32,6 +33,7 @@ export const TOOLS: Tool[] = [
   localTime,
   weather,
   airQuality,
+  powerUse,
   currency,
   encyclopedia,
   calculator,

@@ -115,6 +115,29 @@ function openAiCompatible(cfg: CompatConfig): Brain {
       }
       throw new Error(`${cfg.name} did not finish within the step limit`);
     },
+
+    // No tools here: text being summarised cannot make anything happen.
+    async complete(system, user) {
+      const messages: Message[] = [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ];
+      const res = await fetch(`${URL_BASE()}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(cfg.key() ? { Authorization: `Bearer ${cfg.key()}` } : {}),
+        },
+        body: JSON.stringify({ model: cfg.model(), messages, temperature: 0.3, max_tokens: 1024 }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      // The error body can echo the request, which here is a person's conversation: only the status is kept.
+      if (!res.ok) throw Object.assign(new Error(`${cfg.name} error ${res.status}`), { status: res.status });
+      const data = (await res.json()) as { choices?: Array<{ message?: { content?: string | null } }> };
+      const text = (data.choices?.[0]?.message?.content ?? "").trim();
+      if (!text) throw new Error(`${cfg.name} returned no text`);
+      return text;
+    },
   };
 }
 

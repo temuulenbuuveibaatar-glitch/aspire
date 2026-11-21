@@ -1,4 +1,5 @@
 import { ask, NoBrainConfigured, type Turn } from "@/lib/brain";
+import { cleanEarlier } from "@/lib/brain/shared";
 import { detectTextLanguage, isLang, type Lang } from "@/lib/lang";
 import { requireUser, signedOut } from "@/lib/auth";
 import { readText } from "@/lib/body";
@@ -6,13 +7,17 @@ import { googleAccessToken } from "@/lib/google-token";
 import { cleanListItems } from "@/lib/lists";
 import { parsePhoto, type Photo } from "@/lib/photo";
 import { rateLimit, rateLimitKey } from "@/lib/rate-limit";
+import { MEMORY_MAX } from "@/lib/state";
 import type { DeviceContext, Reminder } from "@/lib/tools";
 import { type Channel, CHANNELS, type Lesson, LESSON_LEVELS, type Routine, type Title } from "@/lib/tools/types";
 import { whereFrom } from "@/lib/where";
 
 export const maxDuration = 60;
 
-// POST { text, lang?, history?, device?, tz?, city?, image? } -> { lang, reply, brain, actions, steps, sources }
+// POST { text, lang?, history?, device?, tz?, city?, image?, summary?, recalled? } -> { lang, reply, brain, actions, steps, sources }
+// `summary` (at most 1200 characters) and `recalled` (at most 3 old exchanges of 300 characters, each
+// with its time) are what the device kept of older talk (lib/chat-store.ts). Like `history` they are
+// used for this answer only and are never stored or logged here.
 // `image` = one JPEG, PNG or WebP photo (data: URL or base64), checked by lib/photo.ts parsePhoto,
 // passed to a vision AI for this answer only and never stored or logged.
 // `tz` (IANA, from the browser) and `city` (from the device) are optional; without them the
@@ -46,6 +51,8 @@ export async function POST(req: Request) {
     city?: unknown;
     image?: unknown;
     images?: unknown;
+    summary?: unknown;
+    recalled?: unknown;
   } | null;
   const text = typeof body?.text === "string" ? body.text.trim().slice(0, 1000) : "";
   if (!text) return Response.json({ error: "text is required" }, { status: 400 });
@@ -74,8 +81,10 @@ export async function POST(req: Request) {
     let gmail: Promise<string | null> | undefined;
     const gmailToken = () => (gmail ??= googleAccessToken(user.id));
     const device = cleanDevice(body?.device);
+    const earlier = cleanEarlier(body?.summary, body?.recalled);
     const result = await ask(text, lang, history, device, new Date(), {
       gmailToken,
+      ...(earlier ? { earlier } : {}),
       ...whereFrom(req.headers, body ?? {}, device),
       // A direct, signed-in request: the only kind that may queue jobs on their paired computer.
       userId: user.id,
@@ -109,7 +118,8 @@ const clampInt = (v: unknown, min: number, max: number) => (typeof v === "number
 function cleanDevice(raw: RawDevice | undefined): DeviceContext {
   const memory: Record<string, string> = {};
   if (raw?.memory && typeof raw.memory === "object") {
-    for (const [k, v] of Object.entries(raw.memory as Record<string, unknown>).slice(0, 40)) {
+    // Every saved fact reaches the tools (forget, recall_memory); the prompt itself gets only the closest ones.
+    for (const [k, v] of Object.entries(raw.memory as Record<string, unknown>).slice(0, MEMORY_MAX)) {
       if (typeof v === "string") memory[k.slice(0, 60)] = v.slice(0, 200);
     }
   }

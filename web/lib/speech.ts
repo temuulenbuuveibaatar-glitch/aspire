@@ -11,7 +11,7 @@
 // There is deliberately no browser speech fallback.
 
 import { createHash } from "node:crypto";
-import { detectTextLanguage, greetingLanguage, isLang, LANG_NAMES, LANGS, type Lang } from "@/lib/lang";
+import { detectTextLanguage, greetingLanguage, HEARD_FOR_MONGOLIAN, isLang, LANG_NAMES, LANGS, type Lang } from "@/lib/lang";
 import type { VoiceStyle } from "@/lib/tools/types";
 
 export class SpeechOffline extends Error {
@@ -65,12 +65,27 @@ async function firstWorking<T>(what: string, run: Partial<Record<Engine, () => P
   throw lastError instanceof SpeechOffline ? lastError : new SpeechOffline(String(lastError));
 }
 
-export async function transcribe(audio: Blob, hint?: Lang): Promise<SttResult> {
-  return firstWorking("listen", {
-    omnivoice: () => omnivoiceTranscribe(audio),
-    azure: () => azureTranscribe(audio, hint),
-    gemini: () => geminiTranscribe(audio),
+/** What the app knows about the speaker before the audio is heard. */
+export interface ListenOptions {
+  /** The language on screen when they spoke. It follows detection, so one wrong guess makes it wrong too. */
+  hint?: Lang;
+  /** The language they picked in Settings, or the device's own. Detection never changes it. */
+  home?: Lang;
+  /** The language they said they speak ("I speak"): one recognition language, no detection at all. */
+  forced?: Lang;
+}
+
+/** Mongolian is the likely language when either the screen or the person's own choice says so. */
+const expectsMongolian = (o: ListenOptions) => !o.forced && (o.hint === "mn" || o.home === "mn");
+
+export async function transcribe(audio: Blob, o: ListenOptions = {}): Promise<SttResult> {
+  const heard = await firstWorking("listen", {
+    omnivoice: () => omnivoiceTranscribe(audio, o),
+    azure: () => azureTranscribe(audio, o),
+    gemini: () => geminiTranscribe(audio, o),
   });
+  // A chosen language is the answer whatever an engine reported (an older own engine ignores the field).
+  return o.forced ? { text: heard.text, language: o.forced, probs: { [o.forced]: 1 } } : heard;
 }
 
 export async function synthesize(
@@ -222,7 +237,17 @@ export function pickShortClip(
 
 const isShort = (text: string) => text.replace(/[\p{P}\p{S}\s]/gu, "").length <= 12;
 
-async function azureTranscribe(audio: Blob, hint?: Lang): Promise<SttResult> {
+async function azureTranscribe(audio: Blob, o: ListenOptions): Promise<SttResult> {
+  // The person said which language they speak: one locale, one request, and no short-clip fan-out.
+  if (o.forced) {
+    try {
+      const only = await azureRequest(audio, [AZURE_LOCALES[o.forced]]);
+      return { text: only.text, language: o.forced, probs: { [o.forced]: 1 } };
+    } catch (e) {
+      if (e instanceof NoLanguageHeard) return { text: "", language: o.forced, probs: {} };
+      throw e;
+    }
+  }
   let lid: AzurePass | null = null;
   try {
     lid = await azureRequest(audio, Object.values(AZURE_LOCALES));
@@ -231,9 +256,11 @@ async function azureTranscribe(audio: Blob, hint?: Lang): Promise<SttResult> {
   }
   if (lid && !isShort(lid.text)) {
     const first = lidResult(lid);
-    // Azure often hears Mongolian as Russian. When the person has been speaking Mongolian and Azure
-    // says Russian, transcribe again as Mongolian only and keep it unless clearly less confident.
-    if (hint === "mn" && first.language === "ru") {
+    // Azure often hears Mongolian as Russian. When the screen or the person's own language is Mongolian
+    // and Azure says Russian, transcribe again as Mongolian only and keep it unless clearly less confident.
+    // The home language is checked too: after one wrong "Russian" the screen itself turns Russian, and
+    // a rescue that looked at the screen alone would never run again.
+    if (expectsMongolian(o) && HEARD_FOR_MONGOLIAN.includes(first.language)) {
       const mn = await azureRequest(audio, [AZURE_LOCALES.mn]).catch(() => null);
       const conf = (r: AzurePass) => { const c = r.phrases.map((p) => p.confidence ?? 0); return c.length ? c.reduce((a, b) => a + b, 0) / c.length : 0; };
       if (mn && mn.text.trim() && conf(mn) + 0.1 >= conf(lid)) return { text: mn.text, language: "mn", probs: { mn: 0.9 } };
@@ -397,7 +424,30 @@ The speaker uses one of: Mongolian (mn), Chinese (zh), English (en), Russian (ru
 Reply with only this JSON: {"text": "<transcript>", "language": "<mn|zh|en|ru|de>"}
 If nothing is said, reply {"text": "", "language": ""}.`;
 
-async function geminiTranscribe(audio: Blob): Promise<SttResult> {
+const STT_SCRIPT: Record<Lang, string> = {
+  mn: "Mongolian Cyrillic, with the letters ө and ү where the words have them",
+  zh: "Simplified Chinese characters",
+  en: "Latin letters",
+  ru: "Russian Cyrillic",
+  de: "Latin letters, with umlauts",
+};
+
+/** The listening instructions: all five languages, or the one language the person said they speak. */
+export function sttPrompt(o: ListenOptions = {}): string {
+  if (o.forced) {
+    const name = LANG_NAMES[o.forced].english;
+    return `Transcribe exactly what the speaker says, word for word. Do not translate or answer.
+The speaker speaks ${name} (${o.forced}). Write every word in ${name}, in ${STT_SCRIPT[o.forced]}. Never write it as another language.
+Reply with only this JSON: {"text": "<transcript>", "language": "${o.forced}"}
+If nothing is said, reply {"text": "", "language": ""}.`;
+  }
+  if (!expectsMongolian(o)) return STT_PROMPT;
+  // No second request here: Gemini reports no confidence to compare two passes by, so the first one is told what to expect.
+  return `${STT_PROMPT}
+This speaker usually speaks Mongolian. Mongolian can sound like Russian or Kazakh: when the words are Mongolian, write them in ${STT_SCRIPT.mn} and reply "mn".`;
+}
+
+async function geminiTranscribe(audio: Blob, o: ListenOptions): Promise<SttResult> {
   const mime = (audio.type || "audio/webm").split(";")[0];
   const data = Buffer.from(await audio.arrayBuffer()).toString("base64");
   let r: InteractionResponse | null = null;
@@ -408,7 +458,7 @@ async function geminiTranscribe(audio: Blob): Promise<SttResult> {
         {
           model,
           input: [
-            { type: "text", text: STT_PROMPT },
+            { type: "text", text: sttPrompt(o) },
             { type: "audio", data, mime_type: mime },
           ],
         },
@@ -506,10 +556,14 @@ function omnivoiceConfig() {
   return { url, headers };
 }
 
-async function omnivoiceTranscribe(audio: Blob): Promise<SttResult> {
+async function omnivoiceTranscribe(audio: Blob, o: ListenOptions): Promise<SttResult> {
   const { url, headers } = omnivoiceConfig();
   const form = new FormData();
   form.append("audio", audio, "speech.webm");
+  // "language" turns detection off; "prefer" asks for a second pass as Mongolian when Whisper hears
+  // Russian or Kazakh. An engine deployed before these fields existed ignores both.
+  if (o.forced) form.append("language", o.forced);
+  else if (expectsMongolian(o)) form.append("prefer", "mn");
   const res = await fetch(`${url}/stt`, { method: "POST", body: form, headers, signal: AbortSignal.timeout(30_000) }).catch(
     (e) => {
       throw new SpeechOffline(String(e));

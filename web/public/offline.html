@@ -17,16 +17,17 @@
 <body>
 <main>
   <h1 id="t">No connection</h1>
-  <p id="b">Aspire needs the internet for live weather, transport and answers. This page reloads by itself when you are back online.</p>
+  <p id="b">This page needs the internet. Once you have signed in and opened Aspire with a connection on this device, its main screen opens without one and shows what it saved, with the time. This page reloads by itself when you are back online.</p>
   <button id="r" type="button">Try again</button>
 </main>
 <script>
-  // Static on purpose: no personal data is ever cached. The words follow the browser's language.
+  // Shown when a page cannot load and no copy of the app is kept on this device (never signed in here,
+  // or signed out). Static on purpose: it holds nothing about the person. The words follow the browser's language.
   var T = {
-    mn: ["Интернэт холболт алга", "Aspire цаг агаар, тээвэр, хариултыг интернэтээр авдаг. Холболт сэргэхэд энэ хуудас өөрөө дахин ачаална.", "Дахин оролдох"],
-    zh: ["没有网络连接", "Aspire 需要联网才能提供天气、交通和回答。恢复联网后，此页面会自动重新加载。", "重试"],
-    ru: ["Нет подключения", "Aspire нужен интернет для погоды, транспорта и ответов. Страница обновится сама, когда связь вернётся.", "Повторить"],
-    de: ["Keine Verbindung", "Aspire braucht das Internet für Wetter, Verkehr und Antworten. Diese Seite lädt sich neu, sobald Sie wieder online sind.", "Erneut versuchen"]
+    mn: ["Интернэт холболт алга", "Энэ хуудсанд интернэт хэрэгтэй. Энэ төхөөрөмж дээр холболттой үед нэвтэрч, Aspire-ийг нэг удаа нээсний дараа үндсэн дэлгэц нь интернэтгүй нээгдэж, хадгалсан мэдээллээ цагтай нь харуулна. Холболт сэргэхэд энэ хуудас өөрөө дахин ачаална.", "Дахин оролдох"],
+    zh: ["没有网络连接", "此页面需要联网。在这台设备上联网登录并打开过一次 Aspire 之后，主屏幕无需联网也能打开，并显示已保存的内容和保存时间。恢复联网后，此页面会自动重新加载。", "重试"],
+    ru: ["Нет подключения", "Этой странице нужен интернет. После того как вы хотя бы раз вошли и открыли Aspire на этом устройстве с подключением, главный экран открывается и без сети и показывает сохранённое с указанием времени. Страница обновится сама, когда связь вернётся.", "Повторить"],
+    de: ["Keine Verbindung", "Diese Seite braucht das Internet. Haben Sie sich auf diesem Gerät einmal mit Verbindung angemeldet und Aspire geöffnet, öffnet sich der Hauptbildschirm auch ohne Netz und zeigt das Gespeicherte mit der Uhrzeit. Diese Seite lädt sich neu, sobald Sie wieder online sind.", "Erneut versuchen"]
   };
   var l = (navigator.language || "en").slice(0, 2).toLowerCase();
   if (T[l]) {

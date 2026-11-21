@@ -49,6 +49,32 @@ export interface HudText {
   kinds: Record<"clear" | "partly" | "cloudy" | "fog" | "drizzle" | "rain" | "storm" | "snow" | "sleet" | "hail", string>;
 }
 
+/** The city cards. None of these says "live": the green dot beside a reading says it once. */
+export interface CardsText {
+  /** The traffic panel's name. */
+  traffic: string;
+  /** The button that opens the camera sheet. */
+  cameras: string;
+  /** The caption under the giant count of buses; `{n|one:..|other:..}` picks the word for the count. */
+  busesOn: string;
+}
+
+/** With no network: the label on saved data and the lines around an answer from the person's own computer. */
+export interface OfflineText {
+  /** Beside saved data while the network is gone. `{time}` is when it was saved ("14:05", with the date on another day). */
+  savedOffline: string;
+  /** Beside saved data while the network is there but the server did not answer. */
+  savedAt: string;
+  /** Under an answer that came from the local model in Aspire Desktop. */
+  localAnswer: string;
+  /** In place of an answer: no network and no Aspire Desktop. */
+  needsConnection: string;
+  /** In place of an answer: Aspire Desktop is there, its own model is not downloaded or not chosen. */
+  localNotReady: string;
+  /** In place of an answer: the local model did not reply. */
+  localFailed: string;
+}
+
 // Short on-screen labels. The screen follows the language the person last spoke.
 // No emojis, no arrow glyphs, no exclamation marks in greetings.
 export const UI: Record<
@@ -71,6 +97,20 @@ export const UI: Record<
     memory: string;
     reminders: string;
     nothingSaved: string;
+    /** Memory that lasts (lib/chat-store.ts). The note under the conversation, and the age label on a message that came back from storage; `{time}` is filled in. */
+    chatKept: string;
+    chatSavedAt: string;
+    /** The divider above messages from before this visit. */
+    chatEarlier: string;
+    /** The heading of the summary of older talk in the Memory sheet. */
+    chatSummary: string;
+    deleteChat: string;
+    forgetAll: string;
+    /** The switch that keeps a copy of the memory in the cloud, its help line, and what is said when the switch could not be changed. */
+    syncAll: string;
+    syncAllHelp: string;
+    syncFailed: string;
+    memoryFull: string;
     remove: string;
     call: string;
     close: string;
@@ -192,8 +232,23 @@ export const UI: Record<
     daily: string;
     suggestionsLabel: string;
     language: string;
+    /** Settings, beside Language: the language the person speaks, so speech recognition stops guessing. */
+    speakLang: string;
+    speakAuto: string;
+    speakHelp: string;
+    /** Settings, Voice: the microphone opens again by itself after each spoken answer. */
+    handsFree: string;
+    handsFreeHelp: string;
+    /** Shown when the hands-free switch is disabled because Aspire does not speak. */
+    handsFreeNeedsVoice: string;
+    /** The Listening chip: a session is running, it paused itself, or the setting is on and waits for the first tap. */
+    handsFreeOn: string;
+    handsFreePaused: string;
+    handsFreeTap: string;
     /** Sentence 2 of the greeting when one thing is notable right now. `{route}` and `{n}` are filled in. */
     notable: NotableText;
+    cards: CardsText;
+    offline: OfflineText;
     hud: HudText;
   }
 > = {
@@ -213,6 +268,16 @@ export const UI: Record<
     memory: "Санах ой",
     reminders: "Сануулга",
     nothingSaved: "Одоогоор юу ч хадгалаагүй.",
+    chatKept: "Таны яриа энэ төхөөрөмж дээр хадгалагдана.",
+    chatSavedAt: "Хадгалсан: {time}",
+    chatEarlier: "Өмнөх яриа",
+    chatSummary: "Өмнөх ярианы товчлол",
+    deleteChat: "Яриаг устгах",
+    forgetAll: "Aspire-ийн санасан бүхнийг устгах",
+    syncAll: "Санах ойг бүх төхөөрөмж дээрээ хадгалах",
+    syncAllHelp: "Үүнийг унтраах хүртэл хуулбар нь манай өгөгдлийн санд хадгалагдана.",
+    syncFailed: "Одоо болсонгүй. Дахин оролдоно уу.",
+    memoryFull: "Санах ой дүүрсэн. Эхлээд нэгийг устгана уу.",
     remove: "Устгах",
     call: "Залгах",
     close: "Хаах",
@@ -326,7 +391,18 @@ export const UI: Record<
     daily: "Өдөр бүр",
     suggestionsLabel: "Санал",
     language: "Хэл",
+    speakLang: "Миний ярих хэл",
+    speakAuto: "Өөрөө таних",
+    speakHelp: "Aspire таныг буруу сонсоод байвал хэлээ сонгоорой. Хэн нэгэнд орчуулж өгөх үедээ Өөрөө таних гэснийг сонгоно.",
+    handsFree: "Хариулт бүрийн дараа үргэлжлүүлэн сонсох",
+    handsFreeHelp: "Aspire ярьж дуусаад микрофоныг дахин нээнэ. Дуусгахдаа болоо гэж хэлээрэй.",
+    handsFreeNeedsVoice: "Эхлээд хариултыг дуугаар хэлэхийг асаана уу",
+    handsFreeOn: "Гар хүрэлгүй сонсож байна",
+    handsFreePaused: "Түр зогслоо. Үргэлжлүүлэхийн тулд дарна уу.",
+    handsFreeTap: "Сонсож эхлэхийн тулд нэг удаа дарна уу",
     notable: { rain: "Гадаа бороо орж байна.", snow: "Гадаа цас орж байна.", storm: "Гадаа аянгатай бороо орж байна.", air: "Өнөөдөр агаар эрүүл мэндэд хортой байна.", traffic: "Замын түгжрэл их байна.", bus: "{route} автобус ойролцоогоор {n} минутын дараа ирнэ (тооцоолол)." },
+    cards: { traffic: "Замын хөдөлгөөн", cameras: "Камер", busesOn: "автобус зураг дээр" },
+    offline: { savedOffline: "Хадгалсан: {time}, интернэтгүй", savedAt: "Хадгалсан: {time}", localAnswer: "Таны компьютер дээрх жижиг загвар интернэтгүйгээр хариуллаа. Алдаатай байж магадгүй.", needsConnection: "Холболт алга. Хариулт авахад интернэт эсвэл Aspire Desktop апп хэрэгтэй.", localNotReady: "Таны компьютер дээрх загвар бэлэн биш байна. Aspire Desktop-ын тохиргоог нээж, загварыг татаж аваад сонгоно уу.", localFailed: "Таны компьютер дээрх загвар хариулсангүй. Дахин оролдоно уу." },
     hud: { status: "{m} эх сурвалжаас {n} нь хариу өгч байна", agent: "Асуух", approx: "ойролцоо", kinds: {"clear": "Цэлмэг", "partly": "Багавтар үүлтэй", "cloudy": "Үүлэрхэг", "fog": "Манан", "drizzle": "Шиврээ бороо", "rain": "Бороо", "storm": "Аадар", "snow": "Цас", "sleet": "Нойтон цас", "hail": "Мөндөр"}, feels: "Мэдрэгдэх {t}", today: "Өнөөдөр", whereTitle: "Та хаана байна вэ?", whereWhy: "Жарвис таны утасны нарийн байршлаар яг байгаа газрын цаг агаар, зураг, агаар, замын хөдөлгөөн, автобусыг харуулна. Байршлыг зөвхөн тухайн хүсэлтэд ашиглаж, хэзээ ч хадгалахгүй.", allow: "Нарийн байршлаа ашиглах", setCity: "Хотоо сонгох", notNow: "Одоо биш", myCity: "Миний хот", cityPlaceholder: "жишээ нь Эрдэнэт", cityHelp: "GPS унтраалттай эсвэл ажиллахгүй үед ашиглана.", voiceVia: "Дуу: {name}", noLocation: "Байршил тодорхойгүй", denied: "Байршил ашиглахыг зөвшөөрсөнгүй. Хотоо сонгоно уу." },
   },
   zh: {
@@ -345,6 +421,16 @@ export const UI: Record<
     memory: "记忆",
     reminders: "提醒",
     nothingSaved: "还没有保存任何内容。",
+    chatKept: "您的对话保存在这台设备上。",
+    chatSavedAt: "保存于 {time}",
+    chatEarlier: "更早",
+    chatSummary: "较早对话的摘要",
+    deleteChat: "删除对话",
+    forgetAll: "删除 Aspire 记住的全部内容",
+    syncAll: "在我的所有设备上保留记忆",
+    syncAllHelp: "在您关闭此项之前，我们的数据库会保存一份副本。",
+    syncFailed: "没有成功，请再试一次。",
+    memoryFull: "记忆已满，请先删除一些。",
     remove: "删除",
     call: "拨打",
     close: "关闭",
@@ -458,7 +544,18 @@ export const UI: Record<
     daily: "每天",
     suggestionsLabel: "建议",
     language: "语言",
+    speakLang: "我说的语言",
+    speakAuto: "帮我识别",
+    speakHelp: "如果 Aspire 听错了，请选择您说的语言。为别人翻译时请选帮我识别。",
+    handsFree: "每次回答后继续聆听",
+    handsFreeHelp: "Aspire 说完后会再次打开麦克风。说停止即可结束。",
+    handsFreeNeedsVoice: "请先打开语音朗读回答",
+    handsFreeOn: "正在免提聆听",
+    handsFreePaused: "已暂停。轻点继续。",
+    handsFreeTap: "轻点一次开始聆听",
     notable: { rain: "外面正在下雨。", snow: "外面正在下雪。", storm: "外面有雷雨。", air: "今天的空气不利于健康。", traffic: "现在交通很拥堵。", bus: "{route}路公交车大约{n}分钟后到站（估计）。" },
+    cards: { traffic: "路况", cameras: "摄像头", busesOn: "辆公交在地图上" },
+    offline: { savedOffline: "{time} 保存，离线", savedAt: "{time} 保存", localAnswer: "由您电脑上的小模型在没有联网时回答，可能有误。", needsConnection: "没有网络连接。回答需要联网或 Aspire Desktop 应用。", localNotReady: "您电脑上的模型还没有准备好。请打开 Aspire Desktop 的设置，下载并选用它。", localFailed: "您电脑上的模型没有回答。请再试一次。" },
     hud: { status: "{m} 个数据源中有 {n} 个在线", agent: "提问", approx: "大致", kinds: {"clear": "晴", "partly": "少云", "cloudy": "多云", "fog": "雾", "drizzle": "毛毛雨", "rain": "雨", "storm": "雷雨", "snow": "雪", "sleet": "雨夹雪", "hail": "冰雹"}, feels: "体感 {t}", today: "今天", whereTitle: "您在哪里？", whereWhy: "贾维斯会用手机的精确位置，显示您真正所在之处的天气、照片、空气、路况和公交。位置只用于每次请求，从不保存。", allow: "使用我的精确位置", setCity: "设置我的城市", notNow: "以后再说", myCity: "我的城市", cityPlaceholder: "例如 额尔登特", cityHelp: "在 GPS 关闭或不可用时使用。", voiceVia: "语音：{name}", noLocation: "位置未知", denied: "未获准使用位置。请设置您的城市。" },
   },
   en: {
@@ -477,6 +574,16 @@ export const UI: Record<
     memory: "Memory",
     reminders: "Reminders",
     nothingSaved: "Nothing saved yet.",
+    chatKept: "Your conversation is kept on this device.",
+    chatSavedAt: "Saved {time}",
+    chatEarlier: "Earlier",
+    chatSummary: "Summary of older talk",
+    deleteChat: "Delete conversation",
+    forgetAll: "Delete everything Aspire remembers",
+    syncAll: "Keep my memory on all my devices",
+    syncAllHelp: "A copy is stored in our database until you turn this off.",
+    syncFailed: "That did not work. Please try again.",
+    memoryFull: "Memory is full. Delete something first.",
     remove: "Delete",
     call: "Call",
     close: "Close",
@@ -590,7 +697,18 @@ export const UI: Record<
     daily: "Every day",
     suggestionsLabel: "Suggestions",
     language: "Language",
+    speakLang: "I speak",
+    speakAuto: "Detect it",
+    speakHelp: "Pick your language if Aspire mishears you. Choose Detect it when you interpret for someone.",
+    handsFree: "Keep listening after each answer",
+    handsFreeHelp: "Aspire opens the microphone again when it finishes speaking. Say stop listening to end.",
+    handsFreeNeedsVoice: "Turn on spoken answers first",
+    handsFreeOn: "Listening hands-free",
+    handsFreePaused: "Paused. Tap to continue.",
+    handsFreeTap: "Tap once to start listening",
     notable: { rain: "It is raining outside.", snow: "It is snowing outside.", storm: "There is a thunderstorm outside.", air: "The air is unhealthy today.", traffic: "The traffic is heavy.", bus: "Bus {route} is about {n} minutes from your stop (estimate)." },
+    cards: { traffic: "Traffic", cameras: "Cameras", busesOn: "{n|one:bus|other:buses} on the map" },
+    offline: { savedOffline: "Saved {time}, offline", savedAt: "Saved {time}", localAnswer: "Answered by the small model on your computer, without the internet. It can be wrong.", needsConnection: "No connection. Answers need the internet or the Aspire Desktop app.", localNotReady: "The model on your computer is not ready. Open the Aspire Desktop settings, download it and choose it.", localFailed: "The model on your computer did not answer. Please try again." },
     hud: { status: "{n} of {m} sources answering", agent: "Ask", approx: "approx.", kinds: {"clear": "Clear", "partly": "Partly cloudy", "cloudy": "Cloudy", "fog": "Fog", "drizzle": "Drizzle", "rain": "Rain", "storm": "Thunderstorm", "snow": "Snow", "sleet": "Sleet", "hail": "Hail"}, feels: "Feels like {t}", today: "Today", whereTitle: "Where are you?", whereWhy: "Jarvis uses your phone's precise location for the weather, photo, air, traffic and buses where you really are. It is used only for each request and never stored.", allow: "Use my precise location", setCity: "Set my city", notNow: "Not now", myCity: "My city", cityPlaceholder: "e.g. Erdenet", cityHelp: "Used when GPS is off or not available.", voiceVia: "Voice: {name}", noLocation: "Location unknown", denied: "Location access was refused. Set your city instead." },
   },
   ru: {
@@ -609,6 +727,16 @@ export const UI: Record<
     memory: "Память",
     reminders: "Напоминания",
     nothingSaved: "Пока ничего не сохранено.",
+    chatKept: "Ваш разговор хранится на этом устройстве.",
+    chatSavedAt: "Сохранено: {time}",
+    chatEarlier: "Раньше",
+    chatSummary: "Краткое содержание прежних разговоров",
+    deleteChat: "Удалить разговор",
+    forgetAll: "Удалить всё, что помнит Aspire",
+    syncAll: "Хранить мою память на всех моих устройствах",
+    syncAllHelp: "Копия хранится в нашей базе данных, пока вы это не выключите.",
+    syncFailed: "Не получилось. Попробуйте ещё раз.",
+    memoryFull: "Память заполнена. Сначала удалите что-нибудь.",
     remove: "Удалить",
     call: "Позвонить",
     close: "Закрыть",
@@ -722,7 +850,18 @@ export const UI: Record<
     daily: "Каждый день",
     suggestionsLabel: "Подсказки",
     language: "Язык",
+    speakLang: "Я говорю на этом языке",
+    speakAuto: "Определять",
+    speakHelp: "Выберите свой язык, если Aspire слышит вас неправильно. Когда переводите для кого-то, выберите «Определять».",
+    handsFree: "Слушать дальше после каждого ответа",
+    handsFreeHelp: "Aspire снова включает микрофон, когда договорит. Скажите «хватит», чтобы закончить.",
+    handsFreeNeedsVoice: "Сначала включите озвучивание ответов",
+    handsFreeOn: "Слушаю без нажатий",
+    handsFreePaused: "Пауза. Нажмите, чтобы продолжить.",
+    handsFreeTap: "Нажмите один раз, чтобы я начал слушать",
     notable: { rain: "На улице идёт дождь.", snow: "На улице идёт снег.", storm: "На улице гроза.", air: "Сегодня воздух вреден для здоровья.", traffic: "На дорогах сильные пробки.", bus: "Автобус {route} будет примерно через {n} мин (оценка)." },
+    cards: { traffic: "Пробки", cameras: "Камеры", busesOn: "{n|one:автобус|few:автобуса|many:автобусов|other:автобуса} на карте" },
+    offline: { savedOffline: "Сохранено: {time}, нет сети", savedAt: "Сохранено: {time}", localAnswer: "Ответила небольшая модель на вашем компьютере, без интернета. Она может ошибаться.", needsConnection: "Нет подключения. Для ответов нужен интернет или приложение Aspire Desktop.", localNotReady: "Модель на вашем компьютере не готова. Откройте настройки Aspire Desktop, скачайте её и выберите.", localFailed: "Модель на вашем компьютере не ответила. Попробуйте ещё раз." },
     hud: { status: "Отвечают {n} из {m} источников", agent: "Спросить", approx: "примерно", kinds: {"clear": "Ясно", "partly": "Переменная облачность", "cloudy": "Облачно", "fog": "Туман", "drizzle": "Морось", "rain": "Дождь", "storm": "Гроза", "snow": "Снег", "sleet": "Мокрый снег", "hail": "Град"}, feels: "Ощущается как {t}", today: "Сегодня", whereTitle: "Где вы?", whereWhy: "Джарвис использует точное местоположение телефона, чтобы показывать погоду, фото, воздух, пробки и автобусы там, где вы на самом деле. Оно нужно только для каждого запроса и никогда не сохраняется.", allow: "Использовать точное местоположение", setCity: "Указать мой город", notNow: "Не сейчас", myCity: "Мой город", cityPlaceholder: "например, Эрдэнэт", cityHelp: "Используется, когда GPS выключен или недоступен.", voiceVia: "Голос: {name}", noLocation: "Местоположение неизвестно", denied: "Доступ к местоположению запрещён. Укажите ваш город." },
   },
   de: {
@@ -741,6 +880,16 @@ export const UI: Record<
     memory: "Gedächtnis",
     reminders: "Erinnerungen",
     nothingSaved: "Noch nichts gespeichert.",
+    chatKept: "Ihr Gespräch bleibt auf diesem Gerät gespeichert.",
+    chatSavedAt: "Gespeichert: {time}",
+    chatEarlier: "Früher",
+    chatSummary: "Zusammenfassung älterer Gespräche",
+    deleteChat: "Gespräch löschen",
+    forgetAll: "Alles löschen, was Aspire sich merkt",
+    syncAll: "Mein Gedächtnis auf allen meinen Geräten behalten",
+    syncAllHelp: "Eine Kopie liegt in unserer Datenbank, bis Sie das ausschalten.",
+    syncFailed: "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.",
+    memoryFull: "Das Gedächtnis ist voll. Bitte löschen Sie zuerst etwas.",
     remove: "Löschen",
     call: "Anrufen",
     close: "Schließen",
@@ -770,14 +919,14 @@ export const UI: Record<
     addCalendar: "Zum Kalender",
     openMaps: "In Google Maps öffnen",
     useLocation: "Meinen Standort für Routen und Orte in der Nähe verwenden",
-    newNumber: "Neue Nummer – vor dem Anruf prüfen",
+    newNumber: "Neue Nummer: vor dem Anruf prüfen",
     to: "An",
     discordWebhook: "Discord-Kanal-Webhook",
     slackWebhook: "Slack-Kanal-Webhook",
     webhookHelp: "Discord: Servereinstellungen > Integrationen > Webhooks. Slack: Incoming Webhooks.",
     save: "Speichern",
     invalidLink: "Dieser Link ist ungültig",
-    alwaysOn: "SMS, Anrufe und E-Mail-Entwürfe gehen immer – sie öffnen die Apps Ihres Telefons.",
+    alwaysOn: "SMS, Anrufe und E-Mail-Entwürfe gehen immer: sie öffnen die Apps Ihres Telefons.",
     stop: "Stopp",
     newChat: "Neuer Chat",
     menu: "Menü",
@@ -854,7 +1003,18 @@ export const UI: Record<
     daily: "Täglich",
     suggestionsLabel: "Vorschläge",
     language: "Sprache",
+    speakLang: "Ich spreche",
+    speakAuto: "Erkennen",
+    speakHelp: "Wählen Sie Ihre Sprache, wenn Aspire Sie falsch versteht. Wählen Sie Erkennen, wenn Sie für jemanden dolmetschen.",
+    handsFree: "Nach jeder Antwort weiter zuhören",
+    handsFreeHelp: "Aspire öffnet das Mikrofon wieder, sobald es zu Ende gesprochen hat. Sagen Sie Stopp, um aufzuhören.",
+    handsFreeNeedsVoice: "Schalten Sie zuerst das Vorlesen der Antworten ein",
+    handsFreeOn: "Hört freihändig zu",
+    handsFreePaused: "Pausiert. Tippen Sie, um fortzufahren.",
+    handsFreeTap: "Einmal tippen, damit Aspire zuhört",
     notable: { rain: "Draußen regnet es.", snow: "Draußen schneit es.", storm: "Draußen ist ein Gewitter.", air: "Die Luft ist heute ungesund.", traffic: "Es ist viel Verkehr.", bus: "Bus {route} kommt in etwa {n} Minuten (Schätzung)." },
+    cards: { traffic: "Verkehr", cameras: "Kameras", busesOn: "{n|one:Bus|other:Busse} auf der Karte" },
+    offline: { savedOffline: "Gespeichert: {time}, offline", savedAt: "Gespeichert: {time}", localAnswer: "Antwort vom kleinen Modell auf Ihrem Computer, ohne Internet. Sie kann falsch sein.", needsConnection: "Keine Verbindung. Antworten brauchen das Internet oder die App Aspire Desktop.", localNotReady: "Das Modell auf Ihrem Computer ist nicht bereit. Öffnen Sie die Einstellungen von Aspire Desktop, laden Sie es herunter und wählen Sie es aus.", localFailed: "Das Modell auf Ihrem Computer hat nicht geantwortet. Bitte versuchen Sie es noch einmal." },
     hud: { status: "{n} von {m} Quellen antworten", agent: "Fragen", approx: "ungefähr", kinds: {"clear": "Klar", "partly": "Teils bewölkt", "cloudy": "Bewölkt", "fog": "Nebel", "drizzle": "Nieselregen", "rain": "Regen", "storm": "Gewitter", "snow": "Schnee", "sleet": "Schneeregen", "hail": "Hagel"}, feels: "Gefühlt {t}", today: "Heute", whereTitle: "Wo sind Sie?", whereWhy: "Jarvis nutzt den genauen Standort Ihres Telefons für Wetter, Foto, Luft, Verkehr und Busse dort, wo Sie wirklich sind. Er dient nur der jeweiligen Anfrage und wird nie gespeichert.", allow: "Genauen Standort verwenden", setCity: "Meine Stadt festlegen", notNow: "Nicht jetzt", myCity: "Meine Stadt", cityPlaceholder: "z. B. Erdenet", cityHelp: "Wird genutzt, wenn GPS aus oder nicht verfügbar ist.", voiceVia: "Stimme: {name}", noLocation: "Standort unbekannt", denied: "Standortzugriff abgelehnt. Bitte Stadt festlegen." },
   },
 };
@@ -880,3 +1040,153 @@ export function jarvisGreeting(lang: Lang, part: GreetingPart, title: "mr" | "mr
   const hello = who ? `${g[part]}${cjk ? "\uFF0C" : ", "}${who}${cjk ? "\u3002" : "."}` : `${g[part]}${cjk ? "\u3002" : "."}`;
   return first ? `${hello}${cjk ? "" : " "}${g.howIsItGoing}` : hello;
 }
+
+/** The scopes a power reading can have (lib/power.ts PowerScope). */
+type PowerScopeKey = "city" | "utility-area" | "grid-zone" | "national-grid" | "yearly-national" | "monthly-national";
+
+/**
+ * The power use card (data from lib/power.ts). `honest` is the line that says what the number
+ * covers; it is always shown. {city} is the asked city (thisCity when unknown), {area} the
+ * reading's area, {period} its year or month. "now" is only for a value under 60 minutes old.
+ */
+export interface PowerText {
+  title: string;
+  scope: Record<PowerScopeKey, string>;
+  honest: Record<PowerScopeKey, string>;
+  thisCity: string;
+  now: string;
+  minutesAgo: string;
+  hoursAgo: string;
+  at: string;
+  year: string;
+  calculatedAverage: string;
+  perPerson: string;
+  production: string;
+  source: string;
+  noData: string;
+  units: Record<"MW" | "TWh" | "million kWh" | "kWh per person", string>;
+}
+
+// Kept apart from UI so the card can be added without touching the shared language blocks.
+export const POWER_TEXT: Record<Lang, PowerText> = {
+  mn: {
+    title: "Цахилгаан хэрэглээ",
+    scope: { city: "Хот даяар", "utility-area": "Түгээх компанийн хүрээ", "grid-zone": "Бүсийн сүлжээ", "national-grid": "Улсын сүлжээ", "yearly-national": "Улс даяар, жилийн", "monthly-national": "Улс даяар, сарын" },
+    honest: {
+      city: "{area}: хотын хэмжээний тоо.",
+      "utility-area": "Энэ нь {city} хотын хилийг яг биш, тухайн компанийн хэрэглэгчдийг хамарна.",
+      "grid-zone": "{city} энэ сүлжээний нэг хэсэг. Хотын тусдаа шинэ тоо нийтлэгддэггүй.",
+      "national-grid": "Улсын бүх сүлжээ. Зөвхөн {city} хотын тоо байхгүй.",
+      "yearly-national": "Улс даяар, {period} он. {city} хотын одоогийн эсвэл тусдаа тоо нийтлэгддэггүй.",
+      "monthly-national": "{period} сард улс даяар үйлдвэрлэсэн цахилгаан. Импорт ороогүй.",
+    },
+    thisCity: "энэ хот",
+    now: "одоо",
+    minutesAgo: "{n} минутын өмнө",
+    hoursAgo: "{n} цагийн өмнө",
+    at: "{time}",
+    year: "{year} он",
+    calculatedAverage: "Дунджаар ойролцоогоор {mw} МВт (тооцоолсон: жилийн нийт дүнг 8760 цагт хуваасан)",
+    perPerson: "Нэг хүнд жилд {value} кВт.ц",
+    production: "Хэрэглээ биш, үйлдвэрлэл",
+    source: "Эх сурвалж: {source}",
+    noData: "Энэ газарт нийтлэгдсэн тоо алга.",
+    units: { MW: "МВт", TWh: "ТВт.ц", "million kWh": "сая кВт.ц", "kWh per person": "кВт.ц нэг хүнд" },
+  },
+  zh: {
+    title: "用电量",
+    scope: { city: "全市", "utility-area": "供电公司服务区", "grid-zone": "区域电网", "national-grid": "全国电网", "yearly-national": "全国，年度", "monthly-national": "全国，月度" },
+    honest: {
+      city: "{area}：全市数据。",
+      "utility-area": "覆盖该供电公司的用户，并非正好是{city}的市界。",
+      "grid-zone": "{city}只是这个电网的一部分。没有单独发布的最新城市数据。",
+      "national-grid": "全国电网。没有{city}单独的数据。",
+      "yearly-national": "全国，{period}年。没有发布{city}的实时或单独数据。",
+      "monthly-national": "{period}全国发电量。不包括进口电力。",
+    },
+    thisCity: "这座城市",
+    now: "现在",
+    minutesAgo: "{n}分钟前",
+    hoursAgo: "{n}小时前",
+    at: "{time}",
+    year: "{year}年",
+    calculatedAverage: "平均约{mw}兆瓦（计算值：全年总量除以8760小时）",
+    perPerson: "每人每年{value}千瓦时",
+    production: "这是发电量，不是用电量",
+    source: "来源：{source}",
+    noData: "这个地方没有已发布的数据。",
+    units: { MW: "兆瓦", TWh: "太瓦时", "million kWh": "百万千瓦时", "kWh per person": "千瓦时每人" },
+  },
+  en: {
+    title: "Power use",
+    scope: { city: "City-wide", "utility-area": "Utility service area", "grid-zone": "Regional grid", "national-grid": "National grid", "yearly-national": "Whole country, yearly", "monthly-national": "Whole country, monthly" },
+    honest: {
+      city: "{area}: a city-wide figure.",
+      "utility-area": "Covers the utility's customers, not exactly the city limits of {city}.",
+      "grid-zone": "{city} is one part of this grid. No separate city figure is published this fresh.",
+      "national-grid": "The whole national grid. No figure exists for {city} alone.",
+      "yearly-national": "Whole country, year {period}. No live or separate figure is published for {city}.",
+      "monthly-national": "Electricity produced in the whole country in {period}. Imports are not included.",
+    },
+    thisCity: "this city",
+    now: "now",
+    minutesAgo: "{n} min ago",
+    hoursAgo: "{n} h ago",
+    at: "at {time}",
+    year: "year {year}",
+    calculatedAverage: "About {mw} MW on average (calculated: yearly total divided by 8,760 hours)",
+    perPerson: "{value} kWh per person per year",
+    production: "Produced, not used",
+    source: "Source: {source}",
+    noData: "No published figure for this place.",
+    units: { MW: "MW", TWh: "TWh", "million kWh": "million kWh", "kWh per person": "kWh per person" },
+  },
+  ru: {
+    title: "Потребление электроэнергии",
+    scope: { city: "Весь город", "utility-area": "Зона обслуживания компании", "grid-zone": "Региональная сеть", "national-grid": "Национальная сеть", "yearly-national": "Вся страна, за год", "monthly-national": "Вся страна, за месяц" },
+    honest: {
+      city: "{area}: данные по всему городу.",
+      "utility-area": "Охватывает клиентов компании, а не точно границы города {city}.",
+      "grid-zone": "{city} лишь часть этой сети. Отдельные свежие данные по городу не публикуются.",
+      "national-grid": "Вся национальная сеть. Данных только по городу {city} нет.",
+      "yearly-national": "Вся страна, {period} год. Текущих или отдельных данных по городу {city} нет.",
+      "monthly-national": "Электроэнергия, произведённая во всей стране за {period}. Импорт не учтён.",
+    },
+    thisCity: "этот город",
+    now: "сейчас",
+    minutesAgo: "{n} мин назад",
+    hoursAgo: "{n} ч назад",
+    at: "в {time}",
+    year: "{year} год",
+    calculatedAverage: "В среднем около {mw} МВт (расчёт: годовой итог, делённый на 8760 часов)",
+    perPerson: "{value} кВт ч на человека в год",
+    production: "Это производство, а не потребление",
+    source: "Источник: {source}",
+    noData: "Для этого места опубликованных данных нет.",
+    units: { MW: "МВт", TWh: "ТВт ч", "million kWh": "млн кВт ч", "kWh per person": "кВт ч на человека" },
+  },
+  de: {
+    title: "Stromverbrauch",
+    scope: { city: "Ganze Stadt", "utility-area": "Versorgungsgebiet", "grid-zone": "Regionales Netz", "national-grid": "Landesnetz", "yearly-national": "Ganzes Land, Jahr", "monthly-national": "Ganzes Land, Monat" },
+    honest: {
+      city: "{area}: Wert für die ganze Stadt.",
+      "utility-area": "Umfasst die Kunden des Versorgers, nicht genau die Stadtgrenzen von {city}.",
+      "grid-zone": "{city} ist nur ein Teil dieses Netzes. Ein eigener aktueller Wert für die Stadt wird nicht veröffentlicht.",
+      "national-grid": "Das ganze Landesnetz. Für {city} allein gibt es keinen Wert.",
+      "yearly-national": "Ganzes Land, Jahr {period}. Für {city} wird kein aktueller oder eigener Wert veröffentlicht.",
+      "monthly-national": "Im ganzen Land erzeugter Strom im {period}. Importe sind nicht enthalten.",
+    },
+    thisCity: "diese Stadt",
+    now: "jetzt",
+    minutesAgo: "vor {n} Min.",
+    hoursAgo: "vor {n} Std.",
+    at: "um {time}",
+    year: "Jahr {year}",
+    calculatedAverage: "Im Schnitt etwa {mw} MW (berechnet: Jahreswert geteilt durch 8760 Stunden)",
+    perPerson: "{value} kWh pro Person und Jahr",
+    production: "Erzeugung, nicht Verbrauch",
+    source: "Quelle: {source}",
+    noData: "Für diesen Ort gibt es keinen veröffentlichten Wert.",
+    units: { MW: "MW", TWh: "TWh", "million kWh": "Mio. kWh", "kWh per person": "kWh pro Person" },
+  },
+};

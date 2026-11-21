@@ -4,6 +4,7 @@
 // component (and the CSS variants `still:` / `opaque:` / `calm:`) can follow them:
 //   data-text-size="lg" | "xl", data-calm="true", data-units="metric" | "imperial".
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { isLang, type Lang, type SpeakLang } from "@/lib/lang";
 
 export type TextSize = "md" | "lg" | "xl";
 export type UnitsPref = "auto" | "metric" | "imperial";
@@ -22,12 +23,41 @@ export interface DisplayPrefs {
    * and the orb gives way to a compact chat header. Absent in older saved prefs, which means on.
    */
   voice: boolean;
+  /**
+   * The language the person says they speak. "auto" detects each message; one language means the
+   * speech engine listens for that language only, which is what fixes Mongolian heard as Russian.
+   */
+  speakLang: SpeakLang;
+  /**
+   * The language the person picked in Settings, or null when they never picked one. Detection never
+   * writes it, so one misheard sentence cannot change what the speech engine expects next.
+   */
+  homeLang: Lang | null;
+  /**
+   * Hands-free conversation: after each spoken answer the microphone opens again by itself. It still
+   * takes one tap in every page load to start, and it only runs while Aspire speaks (see handsFreeOn).
+   */
+  handsFree: boolean;
 }
 
 /** Does Aspire speak? Only with spoken answers on and screen reader mode off (that mode has its own voice). */
 export const speaks = (p: Pick<DisplayPrefs, "voice" | "screenReader">): boolean => p.voice && !p.screenReader;
 
-export const DEFAULT_PREFS: DisplayPrefs = { skyEffects: true, textSize: "md", calm: false, units: "auto", screenReader: false, voice: true };
+/** Hands-free needs Aspire's own voice: with a screen reader the open microphone would hear the reader. */
+export const handsFreeOn = (p: Pick<DisplayPrefs, "voice" | "screenReader" | "handsFree">): boolean => p.handsFree && speaks(p);
+
+/** The language speech recognition may assume when a sentence is unclear: the Settings choice, else the device's. */
+export function homeLang(p: Pick<DisplayPrefs, "homeLang">): Lang | undefined {
+  if (p.homeLang) return p.homeLang;
+  if (typeof navigator === "undefined") return undefined;
+  for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+    const base = String(tag || "").toLowerCase().split("-")[0];
+    if (isLang(base)) return base;
+  }
+  return undefined;
+}
+
+export const DEFAULT_PREFS: DisplayPrefs = { skyEffects: true, textSize: "md", calm: false, units: "auto", screenReader: false, voice: true, speakLang: "auto", homeLang: null, handsFree: false };
 
 const KEY = "aspire-display-v1";
 const EVENT = "aspire:display";
@@ -44,6 +74,9 @@ export function parsePrefs(raw: string | null): DisplayPrefs {
       units: v.units === "metric" || v.units === "imperial" ? v.units : "auto",
       screenReader: v.screenReader === true,
       voice: v.voice !== false,
+      speakLang: isLang(v.speakLang) ? v.speakLang : "auto",
+      homeLang: isLang(v.homeLang) ? v.homeLang : null,
+      handsFree: v.handsFree === true,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -88,6 +121,11 @@ function snapshot(): DisplayPrefs {
   return cachedPrefs;
 }
 const serverSnapshot = () => DEFAULT_PREFS;
+
+/** The saved choices right now, for code that runs outside React's render (the voice loop reads them per recording). */
+export const currentPrefs = (): DisplayPrefs => snapshot();
+/** Calls back when a choice changes, in this tab or another one. Returns the function that stops it. */
+export const onPrefsChange = (cb: () => void): (() => void) => subscribe(cb);
 
 /** The device's display choices, a setter, and their effect on <html>. */
 export function useDisplayPrefs(): [DisplayPrefs, (patch: Partial<DisplayPrefs>) => void] {

@@ -16,6 +16,11 @@ import {
 export type Stamp = { updatedAt: string; deleted?: boolean };
 export type MemoryItem = { value: string } & Stamp;
 export type StampedSettings = Settings & { updatedAt: string };
+/** The person's choice to keep a copy of their memory in the cloud for all their devices. Stamped on its own so a settings edit on another device cannot flip it. */
+export type CloudSync = { on: boolean; updatedAt: string };
+
+/** Most facts the assistant keeps for one person. The remember tool refuses the next one, and /api/ask reads no more than this. */
+export const MEMORY_MAX = 150;
 
 export interface UserState {
   memory: Record<string, MemoryItem>;
@@ -25,6 +30,8 @@ export interface UserState {
   /** List items (lib/lists.ts), merged by id like reminders. Missing in older copies = none. */
   lists?: (ListItem & Stamp)[];
   settings: StampedSettings;
+  /** Missing = never chosen, which means off. The cloud row carrying `on: true` is the consent record (app/api/sync/route.ts). */
+  cloudSync?: CloudSync;
 }
 
 export const TOMBSTONE_TTL_MS = 30 * 86_400_000;
@@ -160,7 +167,31 @@ export function mergeState(a: UserState, b: UserState, now: Date): UserState {
     lessons: sortId(mergeById(a.lessons, b.lessons, cutoff)),
     lists: sortId(mergeById(a.lists ?? [], b.lists ?? [], cutoff)),
     settings: newer(a.settings, b.settings),
+    ...mergedSync(a.cloudSync, b.cloudSync),
   };
+}
+
+/** The newer choice wins. The key is left out when neither side ever chose, so older copies keep their shape. */
+function mergedSync(a: CloudSync | undefined, b: CloudSync | undefined): { cloudSync?: CloudSync } {
+  const winner = a && b ? newer(a, b) : (a ?? b);
+  return winner ? { cloudSync: winner } : {};
+}
+
+/** True when the person chose to keep their memory on all their devices. */
+export function cloudSyncOn(s: UserState | DeviceContext): boolean {
+  if ("cloudSync" in s && s.cloudSync) return s.cloudSync.on === true;
+  return (s.settings as { cloudSync?: unknown } | undefined)?.cloudSync === true;
+}
+
+/**
+ * The settings toggle, for the screen's `update((d) => withCloudSync(d, on))`. The flag rides in the
+ * device's settings so existing screen code can set it; fromDevice moves it to its own stamped field.
+ */
+export function withCloudSync(d: DeviceContext, on: boolean): DeviceContext {
+  const settings = { ...(d.settings ?? {}) } as Settings & { cloudSync?: boolean };
+  if (on) settings.cloudSync = true;
+  else delete settings.cloudSync;
+  return { ...d, settings };
 }
 
 // ---------------------------------------------------------------------------
@@ -170,8 +201,10 @@ export function mergeState(a: UserState, b: UserState, now: Date): UserState {
 export function toDevice(s: UserState): DeviceContext {
   const memory: Record<string, string> = {};
   for (const [k, v] of Object.entries(s.memory)) if (!v.deleted) memory[k] = v.value;
-  const { updatedAt: _u, ...settings } = s.settings;
+  const { updatedAt: _u, ...stored } = s.settings;
   void _u;
+  // The screen reads and sets the sync choice as a plain setting. It is listed only when on.
+  const settings: Settings = s.cloudSync?.on ? ({ ...stored, cloudSync: true } as Settings) : stored;
   const lists = (s.lists ?? []).filter((x) => !x.deleted).map(plainItem);
   return {
     memory,
@@ -238,17 +271,23 @@ export function fromDevice(prev: UserState, d: DeviceContext, now: Date): UserSt
   const lists = d.lists === undefined ? prevLists : diffById(prevLists, d.lists, when, plainItem);
   const { updatedAt: _u, ...oldSettings } = prev.settings;
   void _u;
-  const settingsChanged = !same(oldSettings, d.settings ?? {});
-  const settings = settingsChanged ? { ...(d.settings ?? {}), updatedAt: when } : prev.settings;
+  // The sync choice is not a setting in storage: it has its own stamp, so it is taken out before comparing.
+  const { cloudSync: wantSync, ...newSettings } = (d.settings ?? {}) as Settings & { cloudSync?: unknown };
+  // A context with no settings at all (older callers) leaves the choice as it was.
+  const syncChanged = d.settings !== undefined && (wantSync === true) !== (prev.cloudSync?.on === true);
+  const cloudSync: CloudSync | undefined = syncChanged ? { on: wantSync === true, updatedAt: when } : prev.cloudSync;
+  const settingsChanged = !same(oldSettings, newSettings);
+  const settings = settingsChanged ? { ...newSettings, updatedAt: when } : prev.settings;
   changed =
     changed ||
     settingsChanged ||
+    syncChanged ||
     !same(reminders, prev.reminders) ||
     !same(routines, prev.routines) ||
     !same(lessons, prev.lessons) ||
     !same(lists, prevLists);
   if (!changed) return prev;
-  return { memory, reminders, routines, lessons, lists, settings };
+  return { memory, reminders, routines, lessons, lists, settings, ...(cloudSync ? { cloudSync } : {}) };
 }
 
 /** The copy that may leave the device: no Gmail refresh token, no webhook URLs, no medicine items; lists capped to fit a sync body. */
@@ -272,7 +311,8 @@ export function keepLocalOnly(merged: UserState, local: UserState): UserState {
 // ---------------------------------------------------------------------------
 // Parsing untrusted input (PUT /api/sync bodies, localStorage, database rows)
 
-const LIMITS = { memory: 200, reminders: 100, routines: 50, lessons: 50 };
+// Memory: MEMORY_MAX live facts plus room for the tombstones of deleted ones (kept 30 days).
+const LIMITS = { memory: MEMORY_MAX * 2, reminders: 100, routines: 50, lessons: 50 };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isTime = (v: unknown): v is string => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
@@ -323,13 +363,21 @@ function parseList<T>(raw: unknown, max: number, item: (x: Record<string, unknow
 /** A clean UserState from untrusted JSON, or null when it is not one at all. */
 export function parseState(raw: unknown): UserState | null {
   if (!isObj(raw) || !isObj(raw.memory) || !Array.isArray(raw.reminders)) return null;
-  const memory: Record<string, MemoryItem> = {};
+  let found: [string, MemoryItem][] = [];
   for (const [k, v] of Object.entries(raw.memory)) {
-    if (Object.keys(memory).length >= LIMITS.memory) break;
+    if (found.length >= LIMITS.memory * 4) break; // a bound on the work, whatever the body holds
     if (!isObj(v) || typeof v.value !== "string") continue;
     const st = stamp(v);
-    if (st) memory[k.slice(0, 60)] = { value: v.value.slice(0, 500), ...st };
+    if (st) found.push([k.slice(0, 60), { value: v.value.slice(0, 500), ...st }]);
   }
+  if (found.length > LIMITS.memory) {
+    // More than fits. The oldest tombstones go first: cutting at a fixed count, as this used to,
+    // dropped whatever came last, and after many deletions that was a fact the person still had.
+    const gone = found.filter(([, m]) => m.deleted).sort((a, b) => a[1].updatedAt.localeCompare(b[1].updatedAt));
+    const drop = new Set(gone.slice(0, found.length - LIMITS.memory).map(([k]) => k));
+    found = found.filter(([k, m]) => !(m.deleted && drop.has(k))).slice(0, LIMITS.memory);
+  }
+  const memory: Record<string, MemoryItem> = Object.fromEntries(found);
   const reminders = parseList(raw.reminders, LIMITS.reminders, (r) => {
     const st = stamp(r);
     const id = text(r.id, 40);
@@ -360,5 +408,8 @@ export function parseState(raw: unknown): UserState | null {
       return st && item ? { ...item, ...st } : null;
     }),
   );
-  return { memory, reminders, routines, lessons, lists, settings: parseSettings(raw.settings) };
+  const sync = raw.cloudSync;
+  const cloudSync: CloudSync | undefined =
+    isObj(sync) && typeof sync.on === "boolean" && isTime(sync.updatedAt) ? { on: sync.on, updatedAt: sync.updatedAt } : undefined;
+  return { memory, reminders, routines, lessons, lists, settings: parseSettings(raw.settings), ...(cloudSync ? { cloudSync } : {}) };
 }

@@ -7,10 +7,14 @@
 // location sharing on; otherwise the city they set, if any; otherwise the server falls back to its
 // approximate network location. The last good photo is kept on this device so the hero shows a
 // photo the moment the app opens, and keeps showing it when a snapshot comes without one (heroPhoto).
+// Every good snapshot is also kept on this device (lib/offline-store). When the network is gone, or
+// the server does not answer and nothing is on screen yet, the kept one is shown with `savedAt` set:
+// the screen labels it "Saved 14:05, offline", and what would be wrong by now has been dropped.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Ambient, AmbientPhoto } from "@/lib/ambient-types";
 import { haversineKm } from "@/lib/geo";
 import type { Lang } from "@/lib/lang";
+import { aged, isOffline, loadPlace, offlineUser, savePlace } from "@/lib/offline-store";
 import { httpsUrl } from "@/lib/utils";
 
 const REFRESH_MS = 3 * 60_000;
@@ -27,6 +31,10 @@ const NO_FIX_REST_MS = 10 * 60_000;
 const FIX_WAIT_MS = 1_500;
 /** After a refusal (429) the dashboard asks again no sooner than this, whatever Retry-After says. */
 const MIN_RETRY_MS = 5_000;
+/** A place's first answer still not here after this: what was kept is shown, as saved, while the request goes on. */
+const STORED_WAIT_MS = 4_000;
+/** A request with no answer after this is given up, so the next one can run (a dead network can hold one open for minutes). */
+const ASK_MAX_MS = 30_000;
 
 type Fix = { lat: number; lng: number };
 let lastFix: (Fix & { at: number }) | null = null;
@@ -229,6 +237,15 @@ export const whereKey = (shareLocation: boolean, city: string): string => `${sha
  */
 export const snapshotFor = <T extends { where: string }>(snap: T | null, where: string): T | null => (snap?.where === where ? snap : null);
 
+/** The snapshot on screen: `savedAt` null = it arrived live; a number = it is a saved copy from then. */
+interface Shown {
+  data: Ambient;
+  at: number;
+  where: string;
+  savedAt: number | null;
+  offline: boolean;
+}
+
 export function useAmbient({
   lang,
   shareLocation,
@@ -240,12 +257,25 @@ export function useAmbient({
   /** The city the person set (used when location sharing is off or the fix fails). */
   city?: string | null;
   enabled?: boolean;
-}): { data: Ambient | null; at: number | null; reload: () => void } {
-  const [snap, setSnap] = useState<{ data: Ambient; at: number; where: string } | null>(null);
-  // The place of the snapshot in hand, for load() to read (it cannot see the state).
+}): {
+  data: Ambient | null;
+  at: number | null;
+  reload: () => void;
+  /** When the snapshot on screen was saved (ms), or null for a live one. Set = show it as "Saved 14:05", never as live. */
+  savedAt: number | null;
+  /** The saved snapshot is on screen because the network is gone (the label then ends in "offline"). */
+  offline: boolean;
+} {
+  const [snap, setSnap] = useState<Shown | null>(null);
+  // The place of the snapshot in hand, and whether it is a saved copy, for load() to read (it cannot see the state).
   const shown = useRef("");
-  const show = useCallback((s: { data: Ambient; at: number; where: string }) => {
-    shown.current = s.where;
+  const stored = useRef(false);
+  // Counts what was put on screen, so a kept snapshot that is still being read never replaces a newer one.
+  const turn = useRef(0);
+  const show = useCallback((s: Shown | null) => {
+    shown.current = s?.where ?? "";
+    stored.current = s != null && s.savedAt !== null;
+    turn.current++;
     setSnap(s);
   }, []);
   const last = useRef(0);
@@ -264,6 +294,27 @@ export function useAmbient({
   useEffect(() => {
     opts.current = { lang, shareLocation, place, enabled };
   });
+
+  // No answer came: the snapshot in memory or the one kept on this device is shown as saved, with what
+  // would be wrong by now dropped. Never as live, and never for a place the person has left meanwhile.
+  const showStored = useCallback(
+    async (key: string, l: Lang, offline: boolean): Promise<void> => {
+      const mine = ++turn.current;
+      const held = byLang.current.get(`${l}|${key}`);
+      const kept = held ? null : await loadPlace(offlineUser(), key);
+      const other = held || kept ? null : [...byLang.current].find(([k]) => k.slice(k.indexOf("|") + 1) === key)?.[1];
+      const from = held ?? (kept && { at: kept.savedAt, data: kept.data }) ?? other;
+      if (!from || mine !== turn.current || whereKey(opts.current.shareLocation, opts.current.place) !== key) return;
+      let data: Ambient;
+      try {
+        data = aged(from.data, from.at);
+      } catch {
+        return; // a kept snapshot this build cannot read is not shown at all
+      }
+      show({ data, at: from.at, where: key, savedAt: from.at, offline });
+    },
+    [show],
+  );
 
   // The refresh timer and a queued reload call the latest load through this ref (no self-reference).
   const loadRef = useRef<() => Promise<void>>(async () => {});
@@ -293,11 +344,18 @@ export function useAmbient({
         });
       }
       const where = pos ? { lat: pos.lat, lng: pos.lng } : c ? { city: c.slice(0, 80) } : {};
-      const res = await fetch("/api/ambient", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lang: l, ...where }),
-      }).catch(() => null);
+      // With no network at all nothing is asked: the request could only fail.
+      const asked = isOffline()
+        ? null
+        : fetch("/api/ambient", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lang: l, ...where }),
+            ...(typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" && { signal: AbortSignal.timeout(ASK_MAX_MS) }),
+          }).catch(() => null);
+      const slow = asked && shown.current !== key ? window.setTimeout(() => void showStored(key, l, false), STORED_WAIT_MS) : null;
+      const res = await asked;
+      if (slow !== null) window.clearTimeout(slow);
       last.current = Date.now();
       // 401 is handled by the shell's fetch guard (sign in again); 429 and errors keep the last snapshot.
       // A 429 is asked again when the server says so, not a whole refresh later.
@@ -306,14 +364,24 @@ export function useAmbient({
         const json: unknown = await res.json().catch(() => null);
         if (isAmbient(json)) {
           byLang.current.set(`${l}|${key}`, { at: Date.now(), data: json });
+          // Kept for the next outage (without the street address, the exact position and the photo).
+          void savePlace(offlineUser(), key, l, json);
           // An answer for a place the person has left meanwhile is kept for a way back, never shown: not
           // its data, and not its photo under the new place's name.
           if (whereKey(opts.current.shareLocation, opts.current.place) === key) {
             if (json.photo) rememberPhoto(json.photo, json.place, json.coords);
-            if (opts.current.lang === l) show({ data: json, at: Date.now(), where: key });
+            if (opts.current.lang === l) show({ data: json, at: Date.now(), where: key, savedAt: null, offline: false });
           }
         }
       }
+      // The network is gone: whatever is shown from now on is the saved copy. The server answered with
+      // an error: a live snapshot on screen stays (a 429 is asked again in seconds), and a place with
+      // nothing live on screen gets the saved copy. A 401 is a signed-out person: nothing is shown,
+      // and a saved copy that came up while the answer was on its way is taken down again.
+      if (!res) await showStored(key, l, true);
+      else if (res.status === 401) {
+        if (stored.current) show(null);
+      } else if (!res.ok && (shown.current !== key || stored.current)) await showStored(key, l, false);
     } finally {
       inFlight.current = false;
       // The next refresh always comes REFRESH_MS after the last completed one, whatever triggered it
@@ -328,7 +396,7 @@ export function useAmbient({
         void loadRef.current();
       }
     }
-  }, [show]);
+  }, [show, showStored]);
   useEffect(() => {
     loadRef.current = load;
   }, [load]);
@@ -340,7 +408,7 @@ export function useAmbient({
     const where = whereKey(shareLocation, place);
     const hit = byLang.current.get(`${lang}|${where}`);
     if (hit && Date.now() - hit.at < REFRESH_MS) {
-      show({ ...hit, where });
+      show({ ...hit, where, savedAt: null, offline: false });
       return;
     }
     void load();
@@ -351,9 +419,15 @@ export function useAmbient({
     const onShow = () => {
       if (document.visibilityState === "visible" && Date.now() - last.current > STALE_ON_SHOW_MS) void load();
     };
+    // The network came back: ask at once. It went away: the label changes to "saved" at once.
+    const onNetwork = () => void load();
     document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("online", onNetwork);
+    window.addEventListener("offline", onNetwork);
     return () => {
       document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("online", onNetwork);
+      window.removeEventListener("offline", onNetwork);
       if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = null;
       // Switched off or gone: a fix that arrives late starts no further load.
@@ -363,14 +437,23 @@ export function useAmbient({
 
   const reload = useCallback(() => void loadRef.current(), []);
   const mine = snapshotFor(snap, whereKey(shareLocation, place));
-  return { data: mine?.data ?? null, at: mine?.at ?? null, reload };
+  return { data: mine?.data ?? null, at: mine?.at ?? null, reload, savedAt: mine?.savedAt ?? null, offline: mine?.savedAt != null && mine.offline };
 }
+
+/** A feed that last answered longer ago than this many polls (and at least FEED_GONE_MIN_MS) no longer shows its old value. */
+const FEED_GONE_POLLS = 3;
+const FEED_GONE_MIN_MS = 2 * 60_000;
+
+/** True once a live feed has been silent too long for its last value (bus positions, free parking spaces) to be shown. */
+export const feedGone = (lastAnswerAt: number, everyMs: number, now = Date.now()): boolean => now - lastAnswerAt > Math.max(FEED_GONE_POLLS * everyMs, FEED_GONE_MIN_MS);
 
 /**
  * GET `url` now and every `everyMs` while the page is visible (and on coming back into view); null
  * url = off. `parse` is the trust boundary: it returns null for anything malformed. A failure keeps
- * the last good value and sets `failed`, so a card can say the feed is not answering. An answer equal
- * to the last one changes nothing (no re-render), so `at` is when the data last changed.
+ * the last good value and sets `failed`, so a card can say the feed is not answering. After three
+ * missed polls in a row (two minutes at least) the last value is dropped: these feeds are live
+ * positions and counts, and with no network they must not stay on screen as if they were current.
+ * An answer equal to the last one changes nothing (no re-render), so `at` is when the data last changed.
  */
 export function usePoll<T>(url: string | null, everyMs: number, parse: (json: unknown) => T | null): { data: T | null; at: number | null; failed: boolean; reload: () => void } {
   const [state, setState] = useState<{ url: string; data: T | null; at: number | null; failed: boolean } | null>(null);
@@ -380,6 +463,8 @@ export function usePoll<T>(url: string | null, everyMs: number, parse: (json: un
   });
   const [tick, setTick] = useState(0);
   const last = useRef("");
+  // When this feed last gave a good answer, and for which url.
+  const answered = useRef({ url: "", at: 0 });
   useEffect(() => {
     if (!url) return;
     let live = true;
@@ -392,8 +477,10 @@ export function usePoll<T>(url: string | null, everyMs: number, parse: (json: un
         if (!live) return;
         if (value === null) {
           last.current = "";
-          setState((s) => ({ url, data: s?.url === url ? s.data : null, at: s?.url === url ? s.at : null, failed: true }));
+          const keep = answered.current.url === url && !feedGone(answered.current.at, everyMs);
+          setState((s) => ({ url, data: keep && s?.url === url ? s.data : null, at: keep && s?.url === url ? s.at : null, failed: true }));
         } else {
+          answered.current = { url, at: Date.now() };
           const key = `${url}
 ${JSON.stringify(value)}`;
           if (key !== last.current) {
